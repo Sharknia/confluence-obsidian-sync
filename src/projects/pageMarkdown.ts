@@ -1,6 +1,6 @@
 import { parseConfluencePageUrl } from "../confluence/pageUrl";
 import { createHash } from "crypto";
-import type { ConfluenceHtmlAttachment } from "../confluence/attachments";
+import type { ConfluenceAttachment } from "../confluence/attachments";
 import type {
   ConfluenceFolderContentTreeNode,
   ConfluencePageTreeNode,
@@ -49,7 +49,7 @@ export interface PageMarkdownFile {
   warnings: ConfluenceStorageToMarkdownWarning[];
 }
 
-export interface PageHtmlAttachmentFile {
+export interface PageAttachmentFile {
   attachmentFileId: string;
   pageId: string;
   pageTitle: string;
@@ -70,7 +70,7 @@ export interface PageMarkdownConversionIssue {
 export interface BuildPageMarkdownFilesResult {
   files: PageMarkdownFile[];
   conversionIssues: PageMarkdownConversionIssue[];
-  htmlAttachmentFiles: PageHtmlAttachmentFile[];
+  attachmentFiles: PageAttachmentFile[];
 }
 
 export type StorageToMarkdownConverter = typeof convertConfluenceStorageToMarkdown;
@@ -90,8 +90,8 @@ export interface BuildPageMarkdownFilesInput {
   pathExists: (path: string) => Promise<boolean>;
   readExistingFile?: (path: string) => Promise<string>;
   convertStorageToMarkdown?: StorageToMarkdownConverter;
-  htmlAttachmentsByPageId?: ReadonlyMap<string, readonly ConfluenceHtmlAttachment[]>;
-  availableHtmlAttachmentFilesByPageId?: ReadonlyMap<string, readonly PageHtmlAttachmentFile[]>;
+  attachmentsByPageId?: ReadonlyMap<string, readonly ConfluenceAttachment[]>;
+  availableAttachmentFilesByPageId?: ReadonlyMap<string, readonly PageAttachmentFile[]>;
 }
 
 export interface UpdatePageMarkdownFrontmatterAfterPushInput {
@@ -251,13 +251,13 @@ export async function buildPageMarkdownFiles(input: BuildPageMarkdownFilesInput)
     pagesToWrite.map((placement) => placement.page),
     pathAssignments,
   );
-  const htmlAttachmentFilesByPageId = buildHtmlAttachmentFilesByPageId(
-    input.htmlAttachmentsByPageId,
+  const attachmentFilesByPageId = buildAttachmentFilesByPageId(
+    input.attachmentsByPageId,
     pathAssignments,
   );
-  const htmlAttachmentFiles = Array.from(htmlAttachmentFilesByPageId.values()).flat();
-  const availableHtmlAttachmentFilesByPageId = buildAvailableHtmlAttachmentFilesByPageId(
-    input.availableHtmlAttachmentFilesByPageId,
+  const attachmentFiles = Array.from(attachmentFilesByPageId.values()).flat();
+  const availableAttachmentFilesByPageId = buildAvailableAttachmentFilesByPageId(
+    input.availableAttachmentFilesByPageId,
   );
 
   for (const { page } of pagesToWrite) {
@@ -274,8 +274,8 @@ export async function buildPageMarkdownFiles(input: BuildPageMarkdownFilesInput)
         resolvePageLinkTarget: (contentTitle) => linkTargetsByTitle.get(contentTitle) ?? contentTitle,
         resolveJiraIssueUrl: (issueKey) => createJiraIssueUrl(page.sourceUrl, issueKey),
         resolveAttachmentLinkTarget: (attachmentFileName) => {
-          const availableHtmlAttachmentFiles = availableHtmlAttachmentFilesByPageId.get(page.pageId) ?? [];
-          return availableHtmlAttachmentFiles.find(
+          const availableAttachmentFiles = availableAttachmentFilesByPageId.get(page.pageId) ?? [];
+          return availableAttachmentFiles.find(
             (file) => createAttachmentLookupKey(file.attachmentTitle) === createAttachmentLookupKey(attachmentFileName),
           )?.vaultPath ?? null;
         },
@@ -319,16 +319,16 @@ export async function buildPageMarkdownFiles(input: BuildPageMarkdownFilesInput)
     });
   }
 
-  return { files, conversionIssues, htmlAttachmentFiles };
+  return { files, conversionIssues, attachmentFiles };
 }
 
-function buildHtmlAttachmentFilesByPageId(
-  htmlAttachmentsByPageId: ReadonlyMap<string, readonly ConfluenceHtmlAttachment[]> | undefined,
+function buildAttachmentFilesByPageId(
+  attachmentsByPageId: ReadonlyMap<string, readonly ConfluenceAttachment[]> | undefined,
   pathAssignments: ReadonlyMap<string, string>,
-): Map<string, PageHtmlAttachmentFile[]> {
-  const htmlAttachmentFilesByPageId = new Map<string, PageHtmlAttachmentFile[]>();
+): Map<string, PageAttachmentFile[]> {
+  const attachmentFilesByPageId = new Map<string, PageAttachmentFile[]>();
 
-  for (const [pageId, attachments] of htmlAttachmentsByPageId ?? []) {
+  for (const [pageId, attachments] of attachmentsByPageId ?? []) {
     const pageVaultPath = pathAssignments.get(pageId);
 
     if (pageVaultPath === undefined) {
@@ -336,38 +336,38 @@ function buildHtmlAttachmentFilesByPageId(
     }
 
     const reservedPathKeys = new Set<string>();
-    const htmlAttachmentFiles = attachments.map((attachment, index) => ({
+    const attachmentFiles = attachments.map((attachment, index) => ({
       attachmentFileId: `${attachment.id}::${index}`,
       pageId: attachment.pageId,
       pageTitle: attachment.pageTitle,
       attachmentId: attachment.id,
       attachmentTitle: attachment.title,
-      vaultPath: createAvailableHtmlAttachmentVaultPath(pageVaultPath, attachment, reservedPathKeys),
+      vaultPath: createAvailableAttachmentVaultPath(pageVaultPath, attachment, reservedPathKeys),
       downloadLink: attachment.downloadLink,
       versionNumber: attachment.versionNumber,
     }));
 
-    htmlAttachmentFilesByPageId.set(pageId, htmlAttachmentFiles);
+    attachmentFilesByPageId.set(pageId, attachmentFiles);
   }
 
-  return htmlAttachmentFilesByPageId;
+  return attachmentFilesByPageId;
 }
 
-function buildAvailableHtmlAttachmentFilesByPageId(
-  availableHtmlAttachmentFilesByPageId: ReadonlyMap<string, readonly PageHtmlAttachmentFile[]> | undefined,
-): Map<string, PageHtmlAttachmentFile[]> {
+function buildAvailableAttachmentFilesByPageId(
+  availableAttachmentFilesByPageId: ReadonlyMap<string, readonly PageAttachmentFile[]> | undefined,
+): Map<string, PageAttachmentFile[]> {
   return new Map(
-    Array.from(availableHtmlAttachmentFilesByPageId ?? [], ([pageId, files]) => [pageId, Array.from(files)]),
+    Array.from(availableAttachmentFilesByPageId ?? [], ([pageId, files]) => [pageId, Array.from(files)]),
   );
 }
 
-function createAvailableHtmlAttachmentVaultPath(
+function createAvailableAttachmentVaultPath(
   pageVaultPath: string,
-  attachment: ConfluenceHtmlAttachment,
+  attachment: ConfluenceAttachment,
   reservedPathKeys: Set<string>,
 ): string {
   const assetsFolderPath = `${removeMarkdownExtension(pageVaultPath)}.assets`;
-  const safeHtmlFileName = createSafeHtmlAttachmentFileName(attachment.title, attachment.id);
+  const safeHtmlFileName = createSafeAttachmentFileName(attachment.title, attachment.id);
   const safeHtmlBaseName = safeHtmlFileName.slice(0, -HTML_FILE_EXTENSION.length);
   let collisionIndex = 0;
 
@@ -385,7 +385,7 @@ function createAvailableHtmlAttachmentVaultPath(
   }
 }
 
-function createSafeHtmlAttachmentFileName(attachmentTitle: string, attachmentId: string): string {
+function createSafeAttachmentFileName(attachmentTitle: string, attachmentId: string): string {
   const rawBaseName = attachmentTitle.toLocaleLowerCase("en-US").endsWith(HTML_FILE_EXTENSION)
     ? attachmentTitle.slice(0, -HTML_FILE_EXTENSION.length)
     : attachmentTitle;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { writeHtmlAttachmentFiles, type HtmlAttachmentFileToWrite } from "./htmlAttachmentStorage";
+import { writeAttachmentFiles, type AttachmentFileToWrite } from "./attachmentStorage";
 import type { ProjectStorageAdapter } from "./projectStorage";
 
 interface StorageMock extends ProjectStorageAdapter {
@@ -37,10 +37,10 @@ function createStorageMock(initialExistingFolders: string[] = []): StorageMock {
   };
 }
 
-describe("writeHtmlAttachmentFiles", () => {
+describe("writeAttachmentFiles", () => {
   it("creates parent folders and writes HTML attachment files", async () => {
     const storage = createStorageMock();
-    const files: HtmlAttachmentFileToWrite[] = [
+    const files: AttachmentFileToWrite[] = [
       {
         attachmentFileId: "att-1::0",
         versionNumber: 1,
@@ -54,7 +54,7 @@ describe("writeHtmlAttachmentFiles", () => {
       },
     ];
 
-    const result = await writeHtmlAttachmentFiles(storage, files);
+    const result = await writeAttachmentFiles(storage, files);
 
     expect(result).toEqual({ ok: true, writtenFileCount: 1 });
     expect(storage.createdFolders).toEqual(["confluence", "confluence/Root", "confluence/Root/Root.assets"]);
@@ -67,7 +67,7 @@ describe("writeHtmlAttachmentFiles", () => {
   });
 
   it("returns a storage error result when writing fails", async () => {
-    const files: HtmlAttachmentFileToWrite[] = [
+    const files: AttachmentFileToWrite[] = [
       {
         attachmentFileId: "att-1::0",
         versionNumber: 1,
@@ -89,7 +89,7 @@ describe("writeHtmlAttachmentFiles", () => {
       rename: () => Promise.resolve(),
     };
 
-    await expect(writeHtmlAttachmentFiles(storage, files)).resolves.toEqual({
+    await expect(writeAttachmentFiles(storage, files)).resolves.toEqual({
       ok: false,
       reason: "storage-error",
       message: "HTML 첨부 파일을 저장할 수 없습니다.",
@@ -102,7 +102,7 @@ describe("writeHtmlAttachmentFiles", () => {
 
     for (const vaultPath of invalidVaultPaths) {
       const storage = createStorageMock();
-      const files: HtmlAttachmentFileToWrite[] = [
+      const files: AttachmentFileToWrite[] = [
         {
           attachmentFileId: "att-1::0",
           versionNumber: 1,
@@ -116,7 +116,7 @@ describe("writeHtmlAttachmentFiles", () => {
         },
       ];
 
-      await expect(writeHtmlAttachmentFiles(storage, files)).resolves.toEqual({
+      await expect(writeAttachmentFiles(storage, files)).resolves.toEqual({
         ok: false,
         reason: "storage-error",
         message: "HTML 첨부 파일을 저장할 수 없습니다.",
@@ -130,7 +130,7 @@ describe("writeHtmlAttachmentFiles", () => {
 
   it("checks and creates each parent folder only once in the same call", async () => {
     const storage = createStorageMock();
-    const files: HtmlAttachmentFileToWrite[] = [
+    const files: AttachmentFileToWrite[] = [
       {
         attachmentFileId: "att-1::0",
         versionNumber: 1,
@@ -155,7 +155,7 @@ describe("writeHtmlAttachmentFiles", () => {
       },
     ];
 
-    await expect(writeHtmlAttachmentFiles(storage, files)).resolves.toEqual({ ok: true, writtenFileCount: 2 });
+    await expect(writeAttachmentFiles(storage, files)).resolves.toEqual({ ok: true, writtenFileCount: 2 });
     expect(storage.checkedFolders).toEqual(["confluence", "confluence/Root", "confluence/Root/Root.assets"]);
     expect(storage.createdFolders).toEqual(["confluence", "confluence/Root", "confluence/Root/Root.assets"]);
     expect(storage.writtenFiles).toEqual([
@@ -172,7 +172,7 @@ describe("writeHtmlAttachmentFiles", () => {
 
   it("does not create parent folders that already exist", async () => {
     const storage = createStorageMock(["confluence", "confluence/Root"]);
-    const files: HtmlAttachmentFileToWrite[] = [
+    const files: AttachmentFileToWrite[] = [
       {
         attachmentFileId: "att-1::0",
         versionNumber: 1,
@@ -186,7 +186,7 @@ describe("writeHtmlAttachmentFiles", () => {
       },
     ];
 
-    await expect(writeHtmlAttachmentFiles(storage, files)).resolves.toEqual({ ok: true, writtenFileCount: 1 });
+    await expect(writeAttachmentFiles(storage, files)).resolves.toEqual({ ok: true, writtenFileCount: 1 });
     expect(storage.checkedFolders).toEqual(["confluence", "confluence/Root", "confluence/Root/Root.assets"]);
     expect(storage.createdFolders).toEqual(["confluence/Root/Root.assets"]);
   });

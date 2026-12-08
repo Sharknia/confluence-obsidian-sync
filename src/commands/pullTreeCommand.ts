@@ -3,10 +3,10 @@ import { finishCommand, type CommandResult } from "./commandResult";
 import { requireRequestTransport, type ConfluenceRequestTransport } from "../confluence/requestTransport";
 import { getMissingConfluenceConnectionFields, type RequiredConfluenceConnectionField } from "../confluence/authentication";
 import {
-  downloadConfluenceHtmlAttachment,
-  fetchConfluencePageHtmlAttachments,
-  type ConfluenceHtmlAttachment,
-  type ConfluenceHtmlAttachmentIssue
+  downloadConfluenceAttachment,
+  fetchConfluencePageAttachments,
+  type ConfluenceAttachment,
+  type ConfluenceAttachmentIssue
 } from "../confluence/attachments";
 import {
   fetchConfluenceRootContentTree,
@@ -16,12 +16,12 @@ import {
   type ConfluenceRootContentTreeResult,
   type ConfluenceRootContentType
 } from "../confluence/pageTree";
-import { writeHtmlAttachmentFiles, type HtmlAttachmentFileToWrite } from "../projects/htmlAttachmentStorage";
+import { writeAttachmentFiles, type AttachmentFileToWrite } from "../projects/attachmentStorage";
 import {
   buildPageMarkdownFiles,
   calculateMarkdownBodyHash,
   parsePageMarkdownMetadata,
-  type PageHtmlAttachmentFile,
+  type PageAttachmentFile,
   type PageMarkdownConversionIssue
 } from "../projects/pageMarkdown";
 import { buildPullReportPath } from "../projects/pullReport";
@@ -40,28 +40,28 @@ export type PullTreeFetcher = (
   rootContentId: string
 ) => Promise<ConfluenceRootContentTreeResult>;
 
-export interface PullTreeHtmlAttachmentFetchResult {
-  htmlAttachmentsByPageId: Map<string, ConfluenceHtmlAttachment[]>;
+export interface PullTreeAttachmentFetchResult {
+  attachmentsByPageId: Map<string, ConfluenceAttachment[]>;
   issues: PageMarkdownConversionIssue[];
 }
 
-export type PullTreeHtmlAttachmentFetcher = (
+export type PullTreeAttachmentFetcher = (
   settings: ConfluenceSyncSettings,
   pages: ConfluencePageTreePage[]
-) => Promise<PullTreeHtmlAttachmentFetchResult>;
+) => Promise<PullTreeAttachmentFetchResult>;
 
-export type PullTreeHtmlAttachmentDownloader = (
+export type PullTreeAttachmentDownloader = (
   settings: ConfluenceSyncSettings,
-  file: PageHtmlAttachmentFile
-) => Promise<{ ok: true; file: HtmlAttachmentFileToWrite } | { ok: false; issue: PageMarkdownConversionIssue }>;
+  file: PageAttachmentFile
+) => Promise<{ ok: true; file: AttachmentFileToWrite } | { ok: false; issue: PageMarkdownConversionIssue }>;
 
 export interface RunPullTreeCommandInput {
   settings: ConfluenceSyncSettings;
   storage: ProjectStorageAdapter;
   transport?: ConfluenceRequestTransport;
   fetchTree?: PullTreeFetcher;
-  fetchHtmlAttachments?: PullTreeHtmlAttachmentFetcher;
-  downloadHtmlAttachment?: PullTreeHtmlAttachmentDownloader;
+  fetchAttachments?: PullTreeAttachmentFetcher;
+  downloadAttachment?: PullTreeAttachmentDownloader;
   ensureCurrentProject?: PullTreeProjectEnsurer;
   mode?: "normal" | "force";
   confirmForcePull?: (message: string) => boolean;
@@ -101,13 +101,13 @@ const defaultPullTreeFetcher: PullTreeFetcher = async (settings, rootContentType
   return fetchConfluenceRootContentTree(settings, rootContentType, rootContentId, requestTransport);
 };
 
-const defaultPullTreeHtmlAttachmentFetcher: PullTreeHtmlAttachmentFetcher = async (settings, pages) => {
+const defaultPullTreeAttachmentFetcher: PullTreeAttachmentFetcher = async (settings, pages) => {
   const requestTransport = requireRequestTransport(transport);
-  const htmlAttachmentsByPageId = new Map<string, ConfluenceHtmlAttachment[]>();
+  const attachmentsByPageId = new Map<string, ConfluenceAttachment[]>();
   const issues: PageMarkdownConversionIssue[] = [];
 
   for (const page of pages) {
-    const result = await fetchConfluencePageHtmlAttachments(
+    const result = await fetchConfluencePageAttachments(
       settings,
       page.pageId,
       page.title,
@@ -115,18 +115,18 @@ const defaultPullTreeHtmlAttachmentFetcher: PullTreeHtmlAttachmentFetcher = asyn
     );
 
     if (result.attachments.length > 0) {
-      htmlAttachmentsByPageId.set(page.pageId, result.attachments);
+      attachmentsByPageId.set(page.pageId, result.attachments);
     }
 
     issues.push(...result.issues.map(toAttachmentConversionIssue));
   }
 
-  return { htmlAttachmentsByPageId, issues };
+  return { attachmentsByPageId, issues };
 };
 
-const defaultPullTreeHtmlAttachmentDownloader: PullTreeHtmlAttachmentDownloader = async (settings, file) => {
+const defaultPullTreeAttachmentDownloader: PullTreeAttachmentDownloader = async (settings, file) => {
   const requestTransport = requireRequestTransport(transport);
-  const attachment: ConfluenceHtmlAttachment = {
+  const attachment: ConfluenceAttachment = {
     id: file.attachmentId,
     pageId: file.pageId,
     pageTitle: file.pageTitle,
@@ -136,7 +136,7 @@ const defaultPullTreeHtmlAttachmentDownloader: PullTreeHtmlAttachmentDownloader 
     downloadLink: file.downloadLink,
     versionNumber: file.versionNumber
   };
-  const result = await downloadConfluenceHtmlAttachment(settings, attachment, requestTransport);
+  const result = await downloadConfluenceAttachment(settings, attachment, requestTransport);
 
   if (!result.ok) {
     return { ok: false, issue: toAttachmentConversionIssue(result.issue) };
@@ -145,14 +145,14 @@ const defaultPullTreeHtmlAttachmentDownloader: PullTreeHtmlAttachmentDownloader 
   return { ok: true, file: { ...file, html: result.html } };
 };
 
-  return { fetchTree: defaultPullTreeFetcher, fetchHtmlAttachments: defaultPullTreeHtmlAttachmentFetcher, downloadHtmlAttachment: defaultPullTreeHtmlAttachmentDownloader };
+  return { fetchTree: defaultPullTreeFetcher, fetchAttachments: defaultPullTreeAttachmentFetcher, downloadAttachment: defaultPullTreeAttachmentDownloader };
 }
 
 export async function runPullTreeCommand({
   settings, storage, transport,
   fetchTree = createPullTreeDependencies(transport).fetchTree,
-  fetchHtmlAttachments = createPullTreeDependencies(transport).fetchHtmlAttachments,
-  downloadHtmlAttachment = createPullTreeDependencies(transport).downloadHtmlAttachment,
+  fetchAttachments = createPullTreeDependencies(transport).fetchAttachments,
+  downloadAttachment = createPullTreeDependencies(transport).downloadAttachment,
   ensureCurrentProject, mode = "normal", confirmForcePull, showNotice, openReport
 }: RunPullTreeCommandInput): Promise<CommandResult> {
   const missingFields = getMissingConfluenceConnectionFields(settings);
@@ -161,7 +161,7 @@ export async function runPullTreeCommand({
       `Pull Tree 실행 전에 Confluence 연결 설정이 필요합니다: ${missingFields.map(toSettingsFieldName).join(", ")}`);
   }
   const counts = { created: 0, updated: 0, safeDeleted: 0, skippedLocalChanges: 0, unchanged: 0,
-    fetchFailures: 0, conversionWarnings: 0, conversionFailures: 0, attachmentFailures: 0, htmlAttachments: 0 };
+    fetchFailures: 0, conversionWarnings: 0, conversionFailures: 0, attachmentFailures: 0, attachments: 0 };
   const completedPaths: string[] = [];
   let failedStage = "fetch";
   let currentProject: CurrentConfluenceProjectSettings | null = null;
@@ -203,23 +203,23 @@ export async function runPullTreeCommand({
     failedStage = "prepare";
     localFiles ??= await listProjectMarkdownFiles(storage, currentProject.localFolderPath, removeTimestampSegmentFromSafeDeletePath(safeDeleteRootPath));
     if (!localFiles.ok) return failure(localFiles.reason, localFiles.message);
-    const attachments = await fetchHtmlAttachments(settings, collectPagesForHtmlAttachmentFetch(tree.root, tree.pages));
+    const attachments = await fetchAttachments(settings, collectPagesForAttachmentFetch(tree.root, tree.pages));
     const buildInput = { projectRootPath: currentProject.localFolderPath, root: tree.root, pages: tree.pages,
       existingPagePathById: buildExistingPagePathById(localFiles.files), pathExists: (path: string) => storage.exists(path),
-      readExistingFile: (path: string) => storage.read(path), htmlAttachmentsByPageId: attachments.htmlAttachmentsByPageId };
+      readExistingFile: (path: string) => storage.read(path), attachmentsByPageId: attachments.attachmentsByPageId };
     const preliminary = await buildPageMarkdownFiles(buildInput);
     const planInput = { projectRootPath: currentProject.localFolderPath, safeDeleteRootPath, localFiles: localFiles.files };
     const preliminaryPlan = createPullSyncPlan({ ...planInput, remoteFiles: preliminary.files }, { forceOverwriteLocalChanges: mode === "force" });
     const skippedIds = new Set(preliminaryPlan.skippedLocalChanges.map((file) => file.pageId));
-    const htmlFiles: HtmlAttachmentFileToWrite[] = [];
+    const downloadedAttachmentFiles: AttachmentFileToWrite[] = [];
     const downloadIssues: PageMarkdownConversionIssue[] = [];
-    for (const file of preliminary.htmlAttachmentFiles.filter((file) => !skippedIds.has(file.pageId))) {
+    for (const file of preliminary.attachmentFiles.filter((file) => !skippedIds.has(file.pageId))) {
       // download 직전의 파일 상태를 어댑터에 기록해 첨부 교체도 변경 검사를 받는다.
       await storage.exists(file.vaultPath);
-      const downloaded = await downloadHtmlAttachment(settings, file);
-      if (downloaded.ok) htmlFiles.push(downloaded.file); else downloadIssues.push(downloaded.issue);
+      const downloaded = await downloadAttachment(settings, file);
+      if (downloaded.ok) downloadedAttachmentFiles.push(downloaded.file); else downloadIssues.push(downloaded.issue);
     }
-    const built = await buildPageMarkdownFiles({ ...buildInput, availableHtmlAttachmentFilesByPageId: buildAvailableHtmlAttachmentFilesByPageId(htmlFiles) });
+    const built = await buildPageMarkdownFiles({ ...buildInput, availableAttachmentFilesByPageId: buildAvailableAttachmentFilesByPageId(downloadedAttachmentFiles) });
     const issues = [...built.conversionIssues, ...attachments.issues, ...downloadIssues];
     counts.conversionWarnings = issues.filter((issue) => issue.severity === "warning").length;
     counts.conversionFailures = issues.filter((issue) => issue.severity === "error").length;
@@ -230,10 +230,10 @@ export async function runPullTreeCommand({
     counts.skippedLocalChanges = plan.skippedLocalChanges.length;
     counts.unchanged = plan.unchangedFileCount;
     failedStage = "attachments";
-    const htmlWritten = await writeHtmlAttachmentFiles(storage, htmlFiles);
-    counts.htmlAttachments = htmlWritten.writtenFileCount;
-    if (!htmlWritten.ok) return failure(htmlWritten.reason, htmlWritten.message, htmlWritten);
-    completedPaths.push(...htmlFiles.map((file) => file.vaultPath));
+    const attachmentsWritten = await writeAttachmentFiles(storage, downloadedAttachmentFiles);
+    counts.attachments = attachmentsWritten.writtenFileCount;
+    if (!attachmentsWritten.ok) return failure(attachmentsWritten.reason, attachmentsWritten.message, attachmentsWritten);
+    completedPaths.push(...downloadedAttachmentFiles.map((file) => file.vaultPath));
     failedStage = "apply";
     const applied = await applyPullSyncPlan(storage, plan);
     const completedWrites = plan.filesToWrite.slice(0, applied.writtenFileCount);
@@ -252,7 +252,7 @@ export async function runPullTreeCommand({
     const partial = counts.fetchFailures + counts.conversionFailures + counts.attachmentFailures + counts.skippedLocalChanges > 0;
     return finishCommand(showNotice, partial ? "partial" : completedPaths.length || counts.safeDeleted ? "success" : "unchanged",
       partial ? "pull-incomplete" : "pulled",
-      `${mode === "force" ? "Force Pull" : "Pull"} 완료: 추가 ${counts.created}개, 갱신 ${counts.updated}개${buildForceOverwriteNoticePart(mode, plan.overwrittenLocalChanges.length)}, 안전 삭제 ${counts.safeDeleted}개, 로컬 수정 스킵 ${counts.skippedLocalChanges}개, 변경 없음 ${counts.unchanged}개${buildSuccessNoticeSuffix(counts.fetchFailures, counts.conversionWarnings, counts.conversionFailures, counts.htmlAttachments)}`,
+      `${mode === "force" ? "Force Pull" : "Pull"} 완료: 추가 ${counts.created}개, 갱신 ${counts.updated}개${buildForceOverwriteNoticePart(mode, plan.overwrittenLocalChanges.length)}, 안전 삭제 ${counts.safeDeleted}개, 로컬 수정 스킵 ${counts.skippedLocalChanges}개, 변경 없음 ${counts.unchanged}개${buildSuccessNoticeSuffix(counts.fetchFailures, counts.conversionWarnings, counts.conversionFailures, counts.attachments)}`,
       { counts, completedPaths, reportPath, reportWritten: true });
   } catch (error) {
     return failure(error instanceof StorageGuardError ? error.reason : failedStage === "report" ? "report-write-failed" : "operation-failed",
@@ -323,12 +323,12 @@ function buildSuccessNoticeSuffix(
   fetchFailureCount: number,
   conversionWarningCount: number,
   conversionFailureCount: number,
-  htmlAttachmentCount = 0
+  attachmentCount = 0
 ): string {
   const suffixes: string[] = [];
 
-  if (htmlAttachmentCount > 0) {
-    suffixes.push(`HTML 첨부 ${htmlAttachmentCount}개`);
+  if (attachmentCount > 0) {
+    suffixes.push(`HTML 첨부 ${attachmentCount}개`);
   }
 
   if (fetchFailureCount > 0) {
@@ -393,7 +393,7 @@ function buildExistingPagePathById(localMarkdownFiles: Array<{ vaultPath: string
   return existingPagePathById;
 }
 
-function collectPagesForHtmlAttachmentFetch(
+function collectPagesForAttachmentFetch(
   root: Extract<ConfluenceRootContentTreeResult, { ok: true }>["root"],
   pages: ConfluencePageTreePage[]
 ): ConfluencePageTreePage[] {
@@ -427,10 +427,10 @@ function toConfluencePageTreePage(page: ConfluencePageTreePage): ConfluencePageT
   };
 }
 
-function buildAvailableHtmlAttachmentFilesByPageId(
-  files: HtmlAttachmentFileToWrite[]
-): Map<string, PageHtmlAttachmentFile[]> {
-  const filesByPageId = new Map<string, PageHtmlAttachmentFile[]>();
+function buildAvailableAttachmentFilesByPageId(
+  files: AttachmentFileToWrite[]
+): Map<string, PageAttachmentFile[]> {
+  const filesByPageId = new Map<string, PageAttachmentFile[]>();
 
   for (const file of files) {
     const pageFiles = filesByPageId.get(file.pageId) ?? [];
@@ -450,7 +450,7 @@ function buildAvailableHtmlAttachmentFilesByPageId(
   return filesByPageId;
 }
 
-function toAttachmentConversionIssue(issue: ConfluenceHtmlAttachmentIssue): PageMarkdownConversionIssue {
+function toAttachmentConversionIssue(issue: ConfluenceAttachmentIssue): PageMarkdownConversionIssue {
   return {
     severity: "warning",
     pageId: issue.pageId,

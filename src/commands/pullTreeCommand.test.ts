@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   runPullTreeCommand,
   type PullTreeFetcher,
-  type PullTreeHtmlAttachmentFetcher
+  type PullTreeAttachmentFetcher
 } from "./pullTreeCommand";
-import { calculateMarkdownBodyHash, createPageMarkdownContent, type PageHtmlAttachmentFile } from "../projects/pageMarkdown";
+import { calculateMarkdownBodyHash, createPageMarkdownContent, type PageAttachmentFile } from "../projects/pageMarkdown";
 import type { ProjectStorageAdapter } from "../projects/projectStorage";
 import { DEFAULT_CONFLUENCE_SYNC_SETTINGS, type ConfluenceSyncSettings, type CurrentConfluenceProjectSettings } from "../settings/defaultSettings";
 
@@ -69,14 +69,14 @@ function getPullReportWrites(storage: StorageMock): Array<{ path: string; data: 
   return storage.writtenFiles.filter((file) => file.path.startsWith("logs/"));
 }
 
-const fetchNoHtmlAttachments: PullTreeHtmlAttachmentFetcher = () =>
-  Promise.resolve({ htmlAttachmentsByPageId: new Map(), issues: [] });
+const fetchNoAttachments: PullTreeAttachmentFetcher = () =>
+  Promise.resolve({ attachmentsByPageId: new Map(), issues: [] });
 
 type RunPullTreeCommandInput = Parameters<typeof runPullTreeCommand>[0];
 
 function runPullTreeCommandForTest(input: RunPullTreeCommandInput): ReturnType<typeof runPullTreeCommand> {
   return runPullTreeCommand({
-    fetchHtmlAttachments: fetchNoHtmlAttachments,
+    fetchAttachments: fetchNoAttachments,
     ...input
   });
 }
@@ -595,7 +595,7 @@ Local draft
   it("downloads HTML attachments and links them from pulled Markdown", async () => {
     const notices: string[] = [];
     const fetchedAttachmentPageIds: string[] = [];
-    const downloadedFiles: PageHtmlAttachmentFile[] = [];
+    const downloadedFiles: PageAttachmentFile[] = [];
     const storage = createStorageMock();
     const rootPage = {
       pageId: "100",
@@ -615,11 +615,11 @@ Local draft
     };
     const fetchTree: PullTreeFetcher = () =>
       Promise.resolve({ ok: true, root: { ...rootPage, children: [] }, pages: [], errors: [] });
-    const fetchHtmlAttachments: PullTreeHtmlAttachmentFetcher = (_settings, pages) => {
+    const fetchAttachments: PullTreeAttachmentFetcher = (_settings, pages) => {
       fetchedAttachmentPageIds.push(...pages.map((page) => page.pageId));
 
       return Promise.resolve({
-        htmlAttachmentsByPageId: new Map([
+        attachmentsByPageId: new Map([
           [
             "100",
             [
@@ -644,8 +644,8 @@ Local draft
       settings: createSettings(),
       storage,
       fetchTree,
-      fetchHtmlAttachments,
-      downloadHtmlAttachment: (_settings, file) => {
+      fetchAttachments,
+      downloadAttachment: (_settings, file) => {
         downloadedFiles.push(file);
 
         return Promise.resolve({ ok: true, file: { ...file, html: "<html>prototype</html>" } });
@@ -688,9 +688,9 @@ Local draft
     };
     const fetchTree: PullTreeFetcher = () =>
       Promise.resolve({ ok: true, root: { ...rootPage, children: [] }, pages: [rootPage], errors: [] });
-    const fetchHtmlAttachments: PullTreeHtmlAttachmentFetcher = () =>
+    const fetchAttachments: PullTreeAttachmentFetcher = () =>
       Promise.resolve({
-        htmlAttachmentsByPageId: new Map([
+        attachmentsByPageId: new Map([
           [
             "100",
             [
@@ -714,8 +714,8 @@ Local draft
       settings: createSettings(),
       storage,
       fetchTree,
-      fetchHtmlAttachments,
-      downloadHtmlAttachment: (_settings, file) =>
+      fetchAttachments,
+      downloadAttachment: (_settings, file) =>
         Promise.resolve({
           ok: false,
           issue: {
@@ -744,7 +744,7 @@ Local draft
 
   it("does not write HTML attachments for Markdown files skipped because of local changes", async () => {
     const notices: string[] = [];
-    const downloadedFiles: PageHtmlAttachmentFile[] = [];
+    const downloadedFiles: PageAttachmentFile[] = [];
     const previousPulledBody = "Remote v1\n";
     const storage = createStorageMock({
       list: (path) =>
@@ -779,9 +779,9 @@ Local draft
     };
     const fetchTree: PullTreeFetcher = () =>
       Promise.resolve({ ok: true, root: { ...rootPage, children: [] }, pages: [rootPage], errors: [] });
-    const fetchHtmlAttachments: PullTreeHtmlAttachmentFetcher = () =>
+    const fetchAttachments: PullTreeAttachmentFetcher = () =>
       Promise.resolve({
-        htmlAttachmentsByPageId: new Map([
+        attachmentsByPageId: new Map([
           [
             "100",
             [
@@ -805,8 +805,8 @@ Local draft
       settings: createSettings(),
       storage,
       fetchTree,
-      fetchHtmlAttachments,
-      downloadHtmlAttachment: (_settings, file) => {
+      fetchAttachments,
+      downloadAttachment: (_settings, file) => {
         downloadedFiles.push(file);
 
         return Promise.resolve({
@@ -832,7 +832,7 @@ Local draft
 
   it("downloads and writes HTML attachments for unchanged Markdown pages", async () => {
     const notices: string[] = [];
-    const downloadedFiles: PageHtmlAttachmentFile[] = [];
+    const downloadedFiles: PageAttachmentFile[] = [];
     const unchangedMarkdown = createPageMarkdownContent({
       pageId: "100",
       title: "Root",
@@ -860,9 +860,9 @@ Local draft
     };
     const fetchTree: PullTreeFetcher = () =>
       Promise.resolve({ ok: true, root: { ...rootPage, children: [] }, pages: [rootPage], errors: [] });
-    const fetchHtmlAttachments: PullTreeHtmlAttachmentFetcher = () =>
+    const fetchAttachments: PullTreeAttachmentFetcher = () =>
       Promise.resolve({
-        htmlAttachmentsByPageId: new Map([
+        attachmentsByPageId: new Map([
           [
             "100",
             [
@@ -886,8 +886,8 @@ Local draft
       settings: createSettings(),
       storage,
       fetchTree,
-      fetchHtmlAttachments,
-      downloadHtmlAttachment: (_settings, file) => {
+      fetchAttachments,
+      downloadAttachment: (_settings, file) => {
         downloadedFiles.push(file);
 
         return Promise.resolve({ ok: true, file: { ...file, html: "<html>prototype</html>" } });

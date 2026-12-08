@@ -15,7 +15,7 @@ const bundle = await esbuild.build({
     import { join } from "node:path";
     import { createNodeRequestTransport } from "./src/confluence/nodeRequestTransport";
     import { fetchConfluenceRootContentTree, fetchConfluencePageTree } from "./src/confluence/pageTree";
-    import { fetchConfluencePageHtmlAttachments, downloadConfluenceHtmlAttachment } from "./src/confluence/attachments";
+    import { fetchConfluencePageAttachments, downloadConfluenceAttachment } from "./src/confluence/attachments";
     import { loadConfluenceSyncSettings } from "./src/settings/defaultSettings";
     export async function smoke(vault) {
       const settings = await loadConfluenceSyncSettings(async () => JSON.parse(await readFile(join(vault, ".obsidian/plugins/confluence-obsidian-sync/data.json"), "utf8")));
@@ -37,11 +37,11 @@ const bundle = await esbuild.build({
       const pageTree = leaf ? await fetchConfluencePageTree(settings, leaf.pageId, transport) : null;
       let attachmentCount = 0, attachmentFailures = 0, downloadedCount = 0;
       for (const page of pages) {
-        const listed = await fetchConfluencePageHtmlAttachments(settings, page.pageId, page.title, transport);
+        const listed = await fetchConfluencePageAttachments(settings, page.pageId, page.title, transport);
         attachmentCount += listed.attachments.length;
         attachmentFailures += listed.issues.length;
         for (const attachment of listed.attachments) {
-          const downloaded = await downloadConfluenceHtmlAttachment(settings, attachment, transport);
+          const downloaded = await downloadConfluenceAttachment(settings, attachment, transport);
           if (downloaded.ok) downloadedCount += 1; else attachmentFailures += 1;
         }
       }

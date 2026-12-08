@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  downloadConfluenceHtmlAttachment,
-  fetchConfluencePageHtmlAttachments,
-  type ConfluenceHtmlAttachment,
+  downloadConfluenceAttachment,
+  fetchConfluencePageAttachments,
+  type ConfluenceAttachment,
 } from "./attachments";
 import type { ConfluenceRequestTransport } from "./requestTransport";
 import type { ConfluenceSyncSettings } from "../settings/defaultSettings";
@@ -21,7 +21,7 @@ function createSettings(): ConfluenceSyncSettings {
   };
 }
 
-function createHtmlAttachment(overrides: Partial<ConfluenceHtmlAttachment> = {}): ConfluenceHtmlAttachment {
+function createAttachment(overrides: Partial<ConfluenceAttachment> = {}): ConfluenceAttachment {
   return {
     id: "att-html",
     pageId: "100",
@@ -35,7 +35,7 @@ function createHtmlAttachment(overrides: Partial<ConfluenceHtmlAttachment> = {})
   };
 }
 
-describe("fetchConfluencePageHtmlAttachments", () => {
+describe("fetchConfluencePageAttachments", () => {
   it("fetches only current HTML attachments for a page", async () => {
     const requestedUrls: string[] = [];
     const requestedHeaders: Array<Record<string, string>> = [];
@@ -83,7 +83,7 @@ describe("fetchConfluencePageHtmlAttachments", () => {
       });
     };
 
-    const result = await fetchConfluencePageHtmlAttachments(createSettings(), "100", "Home Navigation", transport);
+    const result = await fetchConfluencePageAttachments(createSettings(), "100", "Home Navigation", transport);
 
     expect(requestedUrls).toEqual([
       "https://selta.atlassian.net/wiki/api/v2/pages/100/attachments?limit=250&status=current&mediaType=text%2Fhtml",
@@ -132,7 +132,7 @@ describe("fetchConfluencePageHtmlAttachments", () => {
         },
       });
 
-    const result = await fetchConfluencePageHtmlAttachments(createSettings(), "100", "Root", transport);
+    const result = await fetchConfluencePageAttachments(createSettings(), "100", "Root", transport);
 
     expect(result.attachments).toEqual([
       {
@@ -183,7 +183,7 @@ describe("fetchConfluencePageHtmlAttachments", () => {
       });
     };
 
-    const result = await fetchConfluencePageHtmlAttachments(createSettings(), "100", "Root", transport);
+    const result = await fetchConfluencePageAttachments(createSettings(), "100", "Root", transport);
 
     expect(requestedUrls).toEqual([
       "https://selta.atlassian.net/wiki/api/v2/pages/100/attachments?limit=250&status=current&mediaType=text%2Fhtml",
@@ -203,7 +203,7 @@ describe("fetchConfluencePageHtmlAttachments", () => {
         },
       });
 
-    const result = await fetchConfluencePageHtmlAttachments(createSettings(), "100", "Root", transport);
+    const result = await fetchConfluencePageAttachments(createSettings(), "100", "Root", transport);
 
     expect(result).toEqual({
       attachments: [],
@@ -238,7 +238,7 @@ describe("fetchConfluencePageHtmlAttachments", () => {
       });
     };
 
-    const result = await fetchConfluencePageHtmlAttachments(createSettings(), "100", "Root", transport);
+    const result = await fetchConfluencePageAttachments(createSettings(), "100", "Root", transport);
 
     expect(requestedUrls).toEqual([
       "https://selta.atlassian.net/wiki/api/v2/pages/100/attachments?limit=250&status=current&mediaType=text%2Fhtml",
@@ -265,7 +265,7 @@ describe("fetchConfluencePageHtmlAttachments", () => {
         json: { message: "Service unavailable" },
       });
 
-    const result = await fetchConfluencePageHtmlAttachments(createSettings(), "100", "Root", transport);
+    const result = await fetchConfluencePageAttachments(createSettings(), "100", "Root", transport);
 
     expect(result).toEqual({
       attachments: [],
@@ -289,7 +289,7 @@ describe("fetchConfluencePageHtmlAttachments", () => {
         json: { results: "not-an-array" },
       });
 
-    const result = await fetchConfluencePageHtmlAttachments(createSettings(), "100", "Root", transport);
+    const result = await fetchConfluencePageAttachments(createSettings(), "100", "Root", transport);
 
     expect(result).toEqual({
       attachments: [],
@@ -309,7 +309,7 @@ describe("fetchConfluencePageHtmlAttachments", () => {
   it("records an issue when attachment fetching fails with a network error", async () => {
     const transport: ConfluenceRequestTransport = () => Promise.reject(new Error("offline"));
 
-    const result = await fetchConfluencePageHtmlAttachments(createSettings(), "100", "Root", transport);
+    const result = await fetchConfluencePageAttachments(createSettings(), "100", "Root", transport);
 
     expect(result).toEqual({
       attachments: [],
@@ -327,9 +327,9 @@ describe("fetchConfluencePageHtmlAttachments", () => {
   });
 });
 
-describe("downloadConfluenceHtmlAttachment", () => {
+describe("downloadConfluenceAttachment", () => {
   it("downloads an HTML attachment with Confluence basic auth", async () => {
-    const attachment = createHtmlAttachment();
+    const attachment = createAttachment();
     const requestedUrls: string[] = [];
     const requestedHeaders: Array<Record<string, string>> = [];
     const transport: ConfluenceRequestTransport = (request) => {
@@ -343,7 +343,7 @@ describe("downloadConfluenceHtmlAttachment", () => {
       });
     };
 
-    const result = await downloadConfluenceHtmlAttachment(createSettings(), attachment, transport);
+    const result = await downloadConfluenceAttachment(createSettings(), attachment, transport);
 
     expect(requestedUrls).toEqual([
       "https://selta.atlassian.net/wiki/rest/api/content/100/child/attachment/att-html/download?version=3",
@@ -358,7 +358,7 @@ describe("downloadConfluenceHtmlAttachment", () => {
   });
 
   it("downloads an HTML attachment from an arrayBuffer response", async () => {
-    const attachment = createHtmlAttachment();
+    const attachment = createAttachment();
     const transport: ConfluenceRequestTransport = () =>
       Promise.resolve({
         status: 200,
@@ -366,13 +366,13 @@ describe("downloadConfluenceHtmlAttachment", () => {
         arrayBuffer: new TextEncoder().encode("<html><body>Buffer</body></html>").buffer,
       });
 
-    const result = await downloadConfluenceHtmlAttachment(createSettings(), attachment, transport);
+    const result = await downloadConfluenceAttachment(createSettings(), attachment, transport);
 
     expect(result).toEqual({ ok: true, html: "<html><body>Buffer</body></html>" });
   });
 
   it("records an issue when attachment download returns a non-200 response", async () => {
-    const attachment = createHtmlAttachment();
+    const attachment = createAttachment();
     const requestedUrls: string[] = [];
     const transport: ConfluenceRequestTransport = () =>
       Promise.resolve({
@@ -386,7 +386,7 @@ describe("downloadConfluenceHtmlAttachment", () => {
       return transport(request);
     };
 
-    const result = await downloadConfluenceHtmlAttachment(createSettings(), attachment, trackingTransport);
+    const result = await downloadConfluenceAttachment(createSettings(), attachment, trackingTransport);
 
     expect(requestedUrls).toEqual([
       "https://selta.atlassian.net/wiki/rest/api/content/100/child/attachment/att-html/download?version=3",
@@ -405,14 +405,14 @@ describe("downloadConfluenceHtmlAttachment", () => {
   });
 
   it("records an issue when attachment download returns no body", async () => {
-    const attachment = createHtmlAttachment();
+    const attachment = createAttachment();
     const transport: ConfluenceRequestTransport = () =>
       Promise.resolve({
         status: 200,
         json: null,
       });
 
-    const result = await downloadConfluenceHtmlAttachment(createSettings(), attachment, transport);
+    const result = await downloadConfluenceAttachment(createSettings(), attachment, transport);
 
     expect(result).toEqual({
       ok: false,
@@ -428,10 +428,10 @@ describe("downloadConfluenceHtmlAttachment", () => {
   });
 
   it("records an issue when attachment download fails with a network error", async () => {
-    const attachment = createHtmlAttachment();
+    const attachment = createAttachment();
     const transport: ConfluenceRequestTransport = () => Promise.reject(new Error("offline"));
 
-    const result = await downloadConfluenceHtmlAttachment(createSettings(), attachment, transport);
+    const result = await downloadConfluenceAttachment(createSettings(), attachment, transport);
 
     expect(result).toEqual({
       ok: false,
@@ -447,7 +447,7 @@ describe("downloadConfluenceHtmlAttachment", () => {
   });
 
   it("downloads through the REST endpoint even when the web download link is cross-origin", async () => {
-    const attachment = createHtmlAttachment({
+    const attachment = createAttachment({
       fileSize: null,
       downloadLink: "https://evil.example.com/prototype.html",
       versionNumber: null,
@@ -463,7 +463,7 @@ describe("downloadConfluenceHtmlAttachment", () => {
       });
     };
 
-    const result = await downloadConfluenceHtmlAttachment(createSettings(), attachment, transport);
+    const result = await downloadConfluenceAttachment(createSettings(), attachment, transport);
 
     expect(requestedUrls).toEqual(["https://selta.atlassian.net/wiki/rest/api/content/100/child/attachment/att-html/download"]);
     expect(result).toEqual({ ok: true, html: "<html><body>Prototype</body></html>" });

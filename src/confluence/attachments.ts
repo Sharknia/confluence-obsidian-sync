@@ -4,22 +4,22 @@ import type { ConfluenceRequestResult, ConfluenceRequestTransport } from "./requ
 
 const ATTACHMENTS_PAGE_LIMIT = 250;
 
-export type ConfluenceHtmlAttachmentIssueReason =
+export type ConfluenceAttachmentIssueReason =
   | "network-error"
   | "api-error"
   | "invalid-response"
   | "invalid-download-link";
 
-export interface ConfluenceHtmlAttachmentIssue {
+export interface ConfluenceAttachmentIssue {
   pageId: string;
   pageTitle: string;
   attachmentId: string | null;
   attachmentTitle: string | null;
-  reason: ConfluenceHtmlAttachmentIssueReason;
+  reason: ConfluenceAttachmentIssueReason;
   message: string;
 }
 
-export interface ConfluenceHtmlAttachment {
+export interface ConfluenceAttachment {
   id: string;
   pageId: string;
   pageTitle: string;
@@ -30,14 +30,14 @@ export interface ConfluenceHtmlAttachment {
   versionNumber: number | null;
 }
 
-export interface FetchConfluencePageHtmlAttachmentsResult {
-  attachments: ConfluenceHtmlAttachment[];
-  issues: ConfluenceHtmlAttachmentIssue[];
+export interface FetchConfluencePageAttachmentsResult {
+  attachments: ConfluenceAttachment[];
+  issues: ConfluenceAttachmentIssue[];
 }
 
-export type DownloadConfluenceHtmlAttachmentResult =
+export type DownloadConfluenceAttachmentResult =
   | { ok: true; html: string }
-  | { ok: false; issue: ConfluenceHtmlAttachmentIssue };
+  | { ok: false; issue: ConfluenceAttachmentIssue };
 
 interface AttachmentsApiResponse {
   results?: unknown;
@@ -60,14 +60,14 @@ interface AttachmentApiResult {
   } | null;
 }
 
-export async function fetchConfluencePageHtmlAttachments(
+export async function fetchConfluencePageAttachments(
   settings: ConfluenceSyncSettings,
   pageId: string,
   pageTitle: string,
   transport: ConfluenceRequestTransport
-): Promise<FetchConfluencePageHtmlAttachmentsResult> {
-  const attachments: ConfluenceHtmlAttachment[] = [];
-  const issues: ConfluenceHtmlAttachmentIssue[] = [];
+): Promise<FetchConfluencePageAttachmentsResult> {
+  const attachments: ConfluenceAttachment[] = [];
+  const issues: ConfluenceAttachmentIssue[] = [];
   const requestedUrls = new Set<string>();
   const initialSearchParams = new URLSearchParams({
     limit: String(ATTACHMENTS_PAGE_LIMIT),
@@ -109,7 +109,7 @@ export async function fetchConfluencePageHtmlAttachments(
     const responseBaseUrl = readBaseLink(response.json) ?? settings.confluenceBaseUrl;
 
     for (const rawAttachment of response.json.results) {
-      const attachment = toHtmlAttachment(rawAttachment, pageTitle, responseBaseUrl);
+      const attachment = toAttachment(rawAttachment, pageTitle, responseBaseUrl);
 
       if (attachment !== null) {
         attachments.push(attachment);
@@ -141,11 +141,11 @@ export async function fetchConfluencePageHtmlAttachments(
   return { attachments, issues };
 }
 
-export async function downloadConfluenceHtmlAttachment(
+export async function downloadConfluenceAttachment(
   settings: ConfluenceSyncSettings,
-  attachment: ConfluenceHtmlAttachment,
+  attachment: ConfluenceAttachment,
   transport: ConfluenceRequestTransport
-): Promise<DownloadConfluenceHtmlAttachmentResult> {
+): Promise<DownloadConfluenceAttachmentResult> {
   const downloadUrl = buildAttachmentRestDownloadUrl(settings.confluenceBaseUrl, attachment);
 
   if (downloadUrl === null) {
@@ -213,7 +213,7 @@ async function requestConfluence(
   }
 }
 
-function toHtmlAttachment(rawAttachment: unknown, pageTitle: string, responseBaseUrl: string): ConfluenceHtmlAttachment | null {
+function toAttachment(rawAttachment: unknown, pageTitle: string, responseBaseUrl: string): ConfluenceAttachment | null {
   if (!isAttachmentApiResult(rawAttachment)) {
     return null;
   }
@@ -339,7 +339,7 @@ function resolveConfluenceContextUrl(baseUrl: string, rawUrl: string): string | 
   }
 }
 
-function buildAttachmentRestDownloadUrl(baseUrl: string, attachment: ConfluenceHtmlAttachment): string | null {
+function buildAttachmentRestDownloadUrl(baseUrl: string, attachment: ConfluenceAttachment): string | null {
   try {
     const downloadUrl = new URL(
       `/wiki/rest/api/content/${encodeURIComponent(attachment.pageId)}/child/attachment/${encodeURIComponent(attachment.id)}/download`,
@@ -369,10 +369,10 @@ function decodeResponseBody(response: ConfluenceRequestResult): string | null {
 }
 
 function createAttachmentIssue(
-  attachment: ConfluenceHtmlAttachment,
-  reason: ConfluenceHtmlAttachmentIssueReason,
+  attachment: ConfluenceAttachment,
+  reason: ConfluenceAttachmentIssueReason,
   message: string
-): ConfluenceHtmlAttachmentIssue {
+): ConfluenceAttachmentIssue {
   return createIssue(attachment.pageId, attachment.pageTitle, attachment.id, attachment.title, reason, message);
 }
 
@@ -381,8 +381,8 @@ function createIssue(
   pageTitle: string,
   attachmentId: string | null,
   attachmentTitle: string | null,
-  reason: ConfluenceHtmlAttachmentIssueReason,
+  reason: ConfluenceAttachmentIssueReason,
   message: string
-): ConfluenceHtmlAttachmentIssue {
+): ConfluenceAttachmentIssue {
   return { pageId, pageTitle, attachmentId, attachmentTitle, reason, message };
 }

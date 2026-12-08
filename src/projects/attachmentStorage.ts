@@ -1,7 +1,7 @@
 import { storageFailureProgress, type StorageProgress } from "./storageFailure";
 import type { ProjectStorageAdapter } from "./projectStorage";
 
-export interface HtmlAttachmentFileToWrite {
+export interface AttachmentFileToWrite {
   attachmentFileId: string;
   pageId: string;
   pageTitle: string;
@@ -13,18 +13,18 @@ export interface HtmlAttachmentFileToWrite {
   html: string;
 }
 
-export interface WriteHtmlAttachmentFilesSuccess {
+export interface WriteAttachmentFilesSuccess {
   ok: true;
   writtenFileCount: number;
 }
 
-export interface WriteHtmlAttachmentFilesFailure extends StorageProgress {
+export interface WriteAttachmentFilesFailure extends StorageProgress {
   ok: false;
   reason: "storage-error";
   message: string;
 }
 
-export type WriteHtmlAttachmentFilesResult = WriteHtmlAttachmentFilesSuccess | WriteHtmlAttachmentFilesFailure;
+export type WriteAttachmentFilesResult = WriteAttachmentFilesSuccess | WriteAttachmentFilesFailure;
 
 function buildParentFolderPaths(vaultPath: string): string[] {
   const pathSegments = vaultPath.split("/");
@@ -54,7 +54,7 @@ async function ensureFolderExists(storage: ProjectStorageAdapter, path: string):
   }
 }
 
-function buildStorageErrorFailure(progress = storageFailureProgress(undefined, [], null, "validate")): WriteHtmlAttachmentFilesFailure {
+function buildStorageErrorFailure(progress = storageFailureProgress(undefined, [], null, "validate")): WriteAttachmentFilesFailure {
   return {
     ok: false,
     reason: "storage-error",
@@ -63,10 +63,10 @@ function buildStorageErrorFailure(progress = storageFailureProgress(undefined, [
   };
 }
 
-export async function writeHtmlAttachmentFiles(
+export async function writeAttachmentFiles(
   storage: ProjectStorageAdapter,
-  files: HtmlAttachmentFileToWrite[]
-): Promise<WriteHtmlAttachmentFilesResult> {
+  files: AttachmentFileToWrite[]
+): Promise<WriteAttachmentFilesResult> {
   const ensuredFolderPaths = new Set<string>();
   const completedPaths: string[] = [];
   let failedPath: string | null = null;

@@ -187,7 +187,7 @@ describe("standalone CLI", () => {
       const project = await init(true);
       const pulled = await run(["pull-tree", "--project", project]);
       expect(pulled.code).toBe(0);
-      expect(pulled.result.counts?.htmlAttachments).toBe(1);
+      expect(pulled.result.counts?.attachments).toBe(1);
       const html = pulled.result.completedPaths?.find((path) => path.endsWith(".html"));
       expect(html).toBeDefined();
       expect(await readFile(join(vault, html!), "utf8")).toContain("Prototype");

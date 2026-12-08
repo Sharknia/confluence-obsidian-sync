@@ -72,7 +72,7 @@ describe("buildPageMarkdownFiles", () => {
       `,
     });
     const root: ConfluencePageTreeNode = { ...rootPage, children: [] };
-    const plannedHtmlAttachmentFile = {
+    const plannedAttachmentFile = {
       attachmentFileId: "att-html::0",
       pageId: "100",
       pageTitle: "Home Navigation 기획",
@@ -82,7 +82,7 @@ describe("buildPageMarkdownFiles", () => {
       downloadLink: "/wiki/download/attachments/100/nav-prototype_6.html?version=2",
       versionNumber: 2,
     };
-    const htmlAttachmentsByPageId = new Map([
+    const attachmentsByPageId = new Map([
       [
         "100",
         [
@@ -99,18 +99,18 @@ describe("buildPageMarkdownFiles", () => {
         ],
       ],
     ]);
-    const availableHtmlAttachmentFilesByPageId = new Map([["100", [plannedHtmlAttachmentFile]]]);
+    const availableAttachmentFilesByPageId = new Map([["100", [plannedAttachmentFile]]]);
 
     const result = await buildPageMarkdownFiles({
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId,
-      availableHtmlAttachmentFilesByPageId,
+      attachmentsByPageId,
+      availableAttachmentFilesByPageId,
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles).toEqual([plannedHtmlAttachmentFile]);
+    expect(result.attachmentFiles).toEqual([plannedAttachmentFile]);
     expect(result.files[0]?.content).toContain(
       "[[confluence/Root/Home Navigation 기획.assets/nav-prototype_6.html|nav-prototype_6.html]]",
     );
@@ -129,7 +129,7 @@ describe("buildPageMarkdownFiles", () => {
       `,
     });
     const root: ConfluencePageTreeNode = { ...rootPage, children: [] };
-    const htmlAttachmentsByPageId = new Map([
+    const attachmentsByPageId = new Map([
       [
         "100",
         [
@@ -151,11 +151,11 @@ describe("buildPageMarkdownFiles", () => {
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId,
+      attachmentsByPageId,
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles).toEqual([
+    expect(result.attachmentFiles).toEqual([
       {
         pageId: "100",
         pageTitle: "Root",
@@ -189,11 +189,11 @@ describe("buildPageMarkdownFiles", () => {
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId: new Map(),
+      attachmentsByPageId: new Map(),
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles).toEqual([]);
+    expect(result.attachmentFiles).toEqual([]);
     expect(result.files[0]?.content).toContain("> [!note] Confluence attachment viewer: missing.html");
   });
 
@@ -210,7 +210,7 @@ describe("buildPageMarkdownFiles", () => {
       `,
     });
     const root: ConfluencePageTreeNode = { ...rootPage, children: [] };
-    const availableHtmlAttachmentFile = {
+    const availableAttachmentFile = {
       versionNumber: 2,
       attachmentFileId: "att-html::0",
       pageId: "100",
@@ -225,7 +225,7 @@ describe("buildPageMarkdownFiles", () => {
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId: new Map([
+      attachmentsByPageId: new Map([
         [
           "100",
           [
@@ -242,11 +242,11 @@ describe("buildPageMarkdownFiles", () => {
           ],
         ],
       ]),
-      availableHtmlAttachmentFilesByPageId: new Map([["100", [availableHtmlAttachmentFile]]]),
+      availableAttachmentFilesByPageId: new Map([["100", [availableAttachmentFile]]]),
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles).toEqual([
+    expect(result.attachmentFiles).toEqual([
       {
         attachmentFileId: "att-html::0",
         pageId: "100",
@@ -272,7 +272,7 @@ describe("buildPageMarkdownFiles", () => {
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId: new Map([
+      attachmentsByPageId: new Map([
         [
           "100",
           [
@@ -302,7 +302,7 @@ describe("buildPageMarkdownFiles", () => {
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles.map((file) => file.vaultPath)).toEqual([
+    expect(result.attachmentFiles.map((file) => file.vaultPath)).toEqual([
       "confluence/Root/Root.assets/file.html",
       "confluence/Root/Root.assets/FILE (1).html",
     ]);
