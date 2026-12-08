@@ -178,6 +178,8 @@ Pull Tree에서는 Confluence 페이지 본문을 Markdown으로 변환한다. M
 
 복잡한 macro, 첨부파일, 이미지, 특수 레이아웃은 손실 가능성을 명확히 안내한다.
 
+Pull Tree는 페이지의 현재 버전 첨부를 형식과 관계없이 문서 옆 `<문서 이름>.assets/` 폴더에 원본 바이트 그대로 저장한다. 50MB를 넘는 첨부와 다운로드에 실패한 첨부는 저장하지 않고 Pull 리포트에 경고로 남긴다. 저장한 첨부는 `view-file` macro 자리에 `[[경로|파일명]]` 링크로, 첨부 이미지 자리에 `![[경로]]` 임베드로 연결하고, 저장하지 못한 `view-file` 첨부 자리에는 안내 문구를 남긴다. 이 링크·임베드·안내 문구가 있는 문서는 첨부 macro 손실을 막기 위해 Push를 중단한다.
+
 ### 8.2 Markdown to Confluence
 
 Push Current Page와 CLI의 단일 문서 Push는 기존 Markdown 변환기로 Confluence `storage` 형식의 HTML을 생성하고 기존 페이지 본문을 갱신한다. version 충돌 검사를 공유하며 원격 페이지 생성·이동·삭제는 수행하지 않는다.

@@ -219,7 +219,7 @@ pnpm run prepare:current-vault
 pnpm run package:plugin
 ```
 
-실제 인증으로 페이지·폴더 조회와 HTML 첨부 다운로드를 읽기 전용으로 검증하려면 다음을 실행합니다. HTTP status별 개수와 결과 개수만 출력하며 원격 문서를 수정하지 않습니다.
+실제 인증으로 페이지·폴더 조회와 첨부 다운로드를 읽기 전용으로 검증하려면 다음을 실행합니다. HTTP status별 개수와 결과 개수만 출력하며 원격 문서를 수정하지 않습니다.
 
 ```bash
 node scripts/smoke-cli-readonly.mjs --vault '/인증이/설정된/vault'
