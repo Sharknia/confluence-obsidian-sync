@@ -70,6 +70,9 @@ async function scenario(action: (context: Awaited<ReturnType<typeof fixture>>) =
   finally { await current.close(); }
 }
 
+// UTF-8로 해석할 수 없는 바이트를 섞어 텍스트 디코딩 경로를 거치면 깨지도록 만든다.
+const binaryAttachmentBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0x80]);
+
 async function fixture() {
   const vault = await mkdtemp(join(tmpdir(), "confluence-cli-"));
   const state = { version: 1, body: "<p>Original</p>", putCount: 0, requestCount: 0,
@@ -98,8 +101,11 @@ async function fixture() {
     if (url.pathname.endsWith("/user/current")) { json({ accountId: "account", displayName: "test@example.com" }); return; }
     if (url.pathname.endsWith("/attachments")) {
       json({ results: state.attachment && url.pathname.includes("/100/") ? [{ id: "att", status: "current", title: "prototype.html", pageId: "100",
-        mediaType: "text/html", fileSize: 10, downloadLink: "/wiki/download/attachments/100/prototype.html", version: { number: 1 } }] : [] }); return;
+        mediaType: "text/html", fileSize: 10, downloadLink: "/wiki/download/attachments/100/prototype.html", version: { number: 1 } },
+      { id: "png", status: "current", title: "diagram.png", pageId: "100", mediaType: "image/png", fileSize: binaryAttachmentBytes.length,
+        downloadLink: "/wiki/download/attachments/100/diagram.png", version: { number: 1 } }] : [] }); return;
     }
+    if (url.pathname.endsWith("/attachment/png/download")) { response.writeHead(200, { "content-type": "image/png" }); response.end(binaryAttachmentBytes); return; }
     if (url.pathname.endsWith("/download")) { response.writeHead(200, { "content-type": "text/html" }); response.end("<html><body>Prototype</body></html>"); return; }
     if (url.pathname.includes("/folders/300") && !url.pathname.endsWith("/descendants")) { json({ id: "300", title: "Folder", spaceId: "S" }); return; }
     if (url.pathname.endsWith("/descendants")) {
@@ -181,16 +187,19 @@ describe("standalone CLI", () => {
     });
   });
 
-  it("pulls folder roots and non-JSON HTML attachments", async () => {
+  it("pulls folder roots, non-JSON HTML attachments, and binary attachments byte for byte", async () => {
     await scenario(async ({ vault, run, init, state }) => {
       state.attachment = true;
       const project = await init(true);
       const pulled = await run(["pull-tree", "--project", project]);
       expect(pulled.code).toBe(0);
-      expect(pulled.result.counts?.attachments).toBe(1);
+      expect(pulled.result.counts?.attachments).toBe(2);
       const html = pulled.result.completedPaths?.find((path) => path.endsWith(".html"));
       expect(html).toBeDefined();
       expect(await readFile(join(vault, html!), "utf8")).toContain("Prototype");
+      const png = pulled.result.completedPaths?.find((path) => path.endsWith(".assets/diagram.png"));
+      expect(png).toBeDefined();
+      expect(new Uint8Array(await readFile(join(vault, png!)))).toEqual(new Uint8Array(binaryAttachmentBytes));
     });
   });
 

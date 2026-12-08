@@ -6,11 +6,13 @@ import {
   type PullTreeAttachmentFetcher
 } from "./pullTreeCommand";
 import { calculateMarkdownBodyHash, createPageMarkdownContent, type PageAttachmentFile } from "../projects/pageMarkdown";
+import { MAX_ATTACHMENT_DOWNLOAD_BYTES } from "../confluence/attachments";
+import type { ConfluenceRequestTransport } from "../confluence/requestTransport";
 import type { ProjectStorageAdapter } from "../projects/projectStorage";
 import { DEFAULT_CONFLUENCE_SYNC_SETTINGS, type ConfluenceSyncSettings, type CurrentConfluenceProjectSettings } from "../settings/defaultSettings";
 
 interface StorageMock extends ProjectStorageAdapter {
-  writtenFiles: Array<{ path: string; data: string }>;
+  writtenFiles: Array<{ path: string; data: string | Uint8Array }>;
   movedFiles: Array<{ fromPath: string; toPath: string }>;
 }
 
@@ -37,7 +39,7 @@ function createSettings(overrides: Partial<ConfluenceSyncSettings> = {}): Conflu
 }
 
 function createStorageMock(overrides: Partial<ProjectStorageAdapter> = {}): StorageMock {
-  const writtenFiles: Array<{ path: string; data: string }> = [];
+  const writtenFiles: Array<{ path: string; data: string | Uint8Array }> = [];
   const movedFiles: Array<{ fromPath: string; toPath: string }> = [];
 
   return {
@@ -59,13 +61,17 @@ function createStorageMock(overrides: Partial<ProjectStorageAdapter> = {}): Stor
   };
 }
 
-function getMarkdownPageWrites(storage: StorageMock): Array<{ path: string; data: string }> {
+function encodeBytes(value: string): Uint8Array {
+  return new TextEncoder().encode(value);
+}
+
+function getMarkdownPageWrites(storage: StorageMock): Array<{ path: string; data: string | Uint8Array }> {
   return storage.writtenFiles.filter(
     (file) => file.path.endsWith(".md") && !file.path.includes("/.confluence-sync/") && !file.path.startsWith("logs/")
   );
 }
 
-function getPullReportWrites(storage: StorageMock): Array<{ path: string; data: string }> {
+function getPullReportWrites(storage: StorageMock): Array<{ path: string; data: string | Uint8Array }> {
   return storage.writtenFiles.filter((file) => file.path.startsWith("logs/"));
 }
 
@@ -648,7 +654,7 @@ Local draft
       downloadAttachment: (_settings, file) => {
         downloadedFiles.push(file);
 
-        return Promise.resolve({ ok: true, file: { ...file, html: "<html>prototype</html>" } });
+        return Promise.resolve({ ok: true, file: { ...file, bytes: encodeBytes("<html>prototype</html>") } });
       },
       showNotice: (message) => notices.push(message)
     });
@@ -657,13 +663,140 @@ Local draft
     expect(downloadedFiles.map((file) => file.vaultPath)).toEqual(["confluence/Root/Root.assets/prototype.html"]);
     expect(storage.writtenFiles).toContainEqual({
       path: "confluence/Root/Root.assets/prototype.html",
-      data: "<html>prototype</html>"
+      data: encodeBytes("<html>prototype</html>")
     });
     expect(getMarkdownPageWrites(storage)[0]?.data).toContain(
       "[[confluence/Root/Root.assets/prototype.html|prototype.html]]"
     );
     expect(notices).toEqual([
-      "Pull 완료: 추가 1개, 갱신 0개, 안전 삭제 0개, 로컬 수정 스킵 0개, 변경 없음 0개, HTML 첨부 1개"
+      "Pull 완료: 추가 1개, 갱신 0개, 안전 삭제 0개, 로컬 수정 스킵 0개, 변경 없음 0개, 첨부 1개"
+    ]);
+  });
+
+  it("downloads non-HTML attachments as bytes, links files, and embeds images", async () => {
+    const notices: string[] = [];
+    const storage = createStorageMock();
+    const pdfBytes = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0xff, 0x00]);
+    const pngBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0xfe, 0x01]);
+    const rootPage = {
+      pageId: "100",
+      title: "Root",
+      parentId: null,
+      versionNumber: 1,
+      bodyStorageValue: `
+        <ac:structured-macro ac:name="view-file">
+          <ac:parameter ac:name="name">
+            <ri:attachment ri:filename="decision.pdf" />
+          </ac:parameter>
+        </ac:structured-macro>
+        <ac:image><ri:attachment ri:filename="diagram.png" /></ac:image>
+      `,
+      sourceUrl: "https://selta.atlassian.net/wiki/spaces/SPACE/pages/100/Root",
+      depth: 0,
+      childPosition: 0
+    };
+    const createListedAttachment = (id: string, title: string, mediaType: string) => ({
+      id,
+      pageId: "100",
+      pageTitle: "Root",
+      title,
+      mediaType,
+      fileSize: 6,
+      downloadLink: `/wiki/download/attachments/100/${title}?version=1`,
+      versionNumber: 1
+    });
+
+    await runPullTreeCommand({
+      settings: createSettings(),
+      storage,
+      fetchTree: () => Promise.resolve({ ok: true, root: { ...rootPage, children: [] }, pages: [], errors: [] }),
+      fetchAttachments: () =>
+        Promise.resolve({
+          attachmentsByPageId: new Map([
+            [
+              "100",
+              [
+                createListedAttachment("att-pdf", "decision.pdf", "application/pdf"),
+                createListedAttachment("att-png", "diagram.png", "image/png")
+              ]
+            ]
+          ]),
+          issues: []
+        }),
+      downloadAttachment: (_settings, file) =>
+        Promise.resolve({ ok: true, file: { ...file, bytes: file.attachmentId === "att-pdf" ? pdfBytes : pngBytes } }),
+      showNotice: (message) => notices.push(message)
+    });
+
+    expect(storage.writtenFiles).toContainEqual({ path: "confluence/Root/Root.assets/decision.pdf", data: pdfBytes });
+    expect(storage.writtenFiles).toContainEqual({ path: "confluence/Root/Root.assets/diagram.png", data: pngBytes });
+    expect(getMarkdownPageWrites(storage)[0]?.data).toContain("[[confluence/Root/Root.assets/decision.pdf|decision.pdf]]");
+    expect(getMarkdownPageWrites(storage)[0]?.data).toContain("![[confluence/Root/Root.assets/diagram.png]]");
+    expect(notices).toEqual([
+      "Pull 완료: 추가 1개, 갱신 0개, 안전 삭제 0개, 로컬 수정 스킵 0개, 변경 없음 0개, 첨부 2개"
+    ]);
+  });
+
+  it("does not download attachments over the size limit and keeps the viewer note with a report warning", async () => {
+    const notices: string[] = [];
+    const requestedUrls: string[] = [];
+    const storage = createStorageMock();
+    const rootPage = {
+      pageId: "100",
+      title: "Root",
+      parentId: null,
+      versionNumber: 1,
+      bodyStorageValue: `
+        <ac:structured-macro ac:name="view-file">
+          <ac:parameter ac:name="name">
+            <ri:attachment ri:filename="recording.mp4" />
+          </ac:parameter>
+        </ac:structured-macro>
+      `,
+      sourceUrl: "https://selta.atlassian.net/wiki/spaces/SPACE/pages/100/Root",
+      depth: 0,
+      childPosition: 0
+    };
+    const transport: ConfluenceRequestTransport = (request) => {
+      requestedUrls.push(request.url);
+
+      return Promise.resolve({
+        status: 200,
+        json: {
+          results: [
+            {
+              id: "att-large",
+              status: "current",
+              title: "recording.mp4",
+              pageId: "100",
+              mediaType: "video/mp4",
+              fileSize: MAX_ATTACHMENT_DOWNLOAD_BYTES + 1,
+              downloadLink: "/wiki/download/attachments/100/recording.mp4",
+              version: { number: 1 }
+            }
+          ],
+          _links: {}
+        }
+      });
+    };
+
+    const result = await runPullTreeCommand({
+      settings: createSettings(),
+      storage,
+      transport,
+      fetchTree: () => Promise.resolve({ ok: true, root: { ...rootPage, children: [] }, pages: [], errors: [] }),
+      showNotice: (message) => notices.push(message)
+    });
+
+    expect(requestedUrls).toEqual(["https://selta.atlassian.net/wiki/api/v2/pages/100/attachments?limit=250&status=current"]);
+    expect(storage.writtenFiles.some((file) => file.path.includes(".assets/"))).toBe(false);
+    expect(getMarkdownPageWrites(storage)[0]?.data).toContain("> [!note] Confluence attachment viewer: recording.mp4");
+    expect(getPullReportWrites(storage)[0]?.data).toContain(
+      `message="Confluence 첨부가 다운로드 상한 50MB를 넘어 저장하지 않았습니다. attachment=recording.mp4 size=${MAX_ATTACHMENT_DOWNLOAD_BYTES + 1}"`
+    );
+    expect(result.status).toBe("partial");
+    expect(notices).toEqual([
+      "Pull 완료: 추가 1개, 갱신 0개, 안전 삭제 0개, 로컬 수정 스킵 0개, 변경 없음 0개, 변환 경고 1개"
     ]);
   });
 
@@ -722,7 +855,7 @@ Local draft
             severity: "warning",
             pageId: file.pageId,
             title: file.pageTitle,
-            message: "네트워크 오류로 Confluence HTML 첨부를 다운로드할 수 없습니다."
+            message: "네트워크 오류로 Confluence 첨부를 다운로드할 수 없습니다."
           }
         }),
       showNotice: (message) => notices.push(message)
@@ -735,7 +868,7 @@ Local draft
     );
     expect(getPullReportWrites(storage)[0]?.data).toContain("- 변환 경고: 1개");
     expect(getPullReportWrites(storage)[0]?.data).toContain(
-      'message="네트워크 오류로 Confluence HTML 첨부를 다운로드할 수 없습니다."'
+      'message="네트워크 오류로 Confluence 첨부를 다운로드할 수 없습니다."'
     );
     expect(notices).toEqual([
       "Pull 완료: 추가 1개, 갱신 0개, 안전 삭제 0개, 로컬 수정 스킵 0개, 변경 없음 0개, 변환 경고 1개"
@@ -815,7 +948,7 @@ Local draft
             severity: "warning",
             pageId: file.pageId,
             title: file.pageTitle,
-            message: "스킵 페이지의 HTML 첨부는 다운로드하면 안 됩니다."
+            message: "스킵 페이지의 첨부는 다운로드하면 안 됩니다."
           }
         });
       },
@@ -826,7 +959,7 @@ Local draft
     expect(getMarkdownPageWrites(storage)).toEqual([]);
     expect(storage.writtenFiles.some((file) => file.path === "confluence/Root/Root.assets/prototype.html")).toBe(false);
     expect(getPullReportWrites(storage)[0]?.data).toContain("- 변환 경고: 0개");
-    expect(getPullReportWrites(storage)[0]?.data).not.toContain("스킵 페이지의 HTML 첨부는 다운로드하면 안 됩니다.");
+    expect(getPullReportWrites(storage)[0]?.data).not.toContain("스킵 페이지의 첨부는 다운로드하면 안 됩니다.");
     expect(notices).toEqual(["Pull 완료: 추가 0개, 갱신 0개, 안전 삭제 0개, 로컬 수정 스킵 1개, 변경 없음 0개"]);
   });
 
@@ -890,7 +1023,7 @@ Local draft
       downloadAttachment: (_settings, file) => {
         downloadedFiles.push(file);
 
-        return Promise.resolve({ ok: true, file: { ...file, html: "<html>prototype</html>" } });
+        return Promise.resolve({ ok: true, file: { ...file, bytes: encodeBytes("<html>prototype</html>") } });
       },
       showNotice: (message) => notices.push(message)
     });
@@ -898,11 +1031,11 @@ Local draft
     expect(downloadedFiles.map((file) => file.vaultPath)).toEqual(["confluence/Root/Root.assets/prototype.html"]);
     expect(storage.writtenFiles).toContainEqual({
       path: "confluence/Root/Root.assets/prototype.html",
-      data: "<html>prototype</html>"
+      data: encodeBytes("<html>prototype</html>")
     });
     expect(getMarkdownPageWrites(storage)).toEqual([]);
     expect(notices).toEqual([
-      "Pull 완료: 추가 0개, 갱신 0개, 안전 삭제 0개, 로컬 수정 스킵 0개, 변경 없음 1개, HTML 첨부 1개"
+      "Pull 완료: 추가 0개, 갱신 0개, 안전 삭제 0개, 로컬 수정 스킵 0개, 변경 없음 1개, 첨부 1개"
     ]);
   });
 

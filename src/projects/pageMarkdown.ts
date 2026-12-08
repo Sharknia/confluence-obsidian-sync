@@ -13,7 +13,8 @@ import {
 
 const MAX_SAFE_FILE_BASE_NAME_LENGTH = 120;
 const MARKDOWN_FILE_EXTENSION = ".md";
-const HTML_FILE_EXTENSION = ".html";
+// 첨부 파일명에서 확장자로 인정할 꼬리다. 이 형식이 아니면 이름 전체를 기본 이름으로 다룬다.
+const ATTACHMENT_FILE_EXTENSION_PATTERN = /^\.[A-Za-z0-9_-]{1,16}$/u;
 const UNSAFE_MARKDOWN_FILE_NAME_CHARACTERS = /[<>:"/\\|?*]+/gu;
 const TRAILING_DOT_OR_SPACE = /[. ]+$/u;
 const WINDOWS_RESERVED_FILE_NAMES = new Set([
@@ -367,13 +368,12 @@ function createAvailableAttachmentVaultPath(
   reservedPathKeys: Set<string>,
 ): string {
   const assetsFolderPath = `${removeMarkdownExtension(pageVaultPath)}.assets`;
-  const safeHtmlFileName = createSafeAttachmentFileName(attachment.title, attachment.id);
-  const safeHtmlBaseName = safeHtmlFileName.slice(0, -HTML_FILE_EXTENSION.length);
+  const { baseName, extension } = createSafeAttachmentFileNameParts(attachment.title, attachment.id);
   let collisionIndex = 0;
 
   while (true) {
     const suffix = collisionIndex === 0 ? "" : ` (${collisionIndex})`;
-    const candidatePath = joinVaultPath(assetsFolderPath, `${safeHtmlBaseName}${suffix}${HTML_FILE_EXTENSION}`);
+    const candidatePath = joinVaultPath(assetsFolderPath, `${baseName}${suffix}${extension}`);
     const candidatePathKey = createReservedPathKey(candidatePath);
 
     if (!reservedPathKeys.has(candidatePathKey)) {
@@ -385,11 +385,20 @@ function createAvailableAttachmentVaultPath(
   }
 }
 
-function createSafeAttachmentFileName(attachmentTitle: string, attachmentId: string): string {
-  const rawBaseName = attachmentTitle.toLocaleLowerCase("en-US").endsWith(HTML_FILE_EXTENSION)
-    ? attachmentTitle.slice(0, -HTML_FILE_EXTENSION.length)
-    : attachmentTitle;
-  return `${createSafeFileBaseName(rawBaseName, `confluence-attachment-${createSafePageIdSegment(attachmentId)}`)}${HTML_FILE_EXTENSION}`;
+function createSafeAttachmentFileNameParts(
+  attachmentTitle: string,
+  attachmentId: string,
+): { baseName: string; extension: string } {
+  // 충돌 접미사는 확장자 앞에 붙여야 하므로 기본 이름과 확장자를 나눠 반환한다.
+  const extensionIndex = attachmentTitle.lastIndexOf(".");
+  const candidateExtension = extensionIndex > 0 ? attachmentTitle.slice(extensionIndex) : "";
+  const extension = ATTACHMENT_FILE_EXTENSION_PATTERN.test(candidateExtension) ? candidateExtension : "";
+  const rawBaseName = extension.length > 0 ? attachmentTitle.slice(0, extensionIndex) : attachmentTitle;
+
+  return {
+    baseName: createSafeFileBaseName(rawBaseName, `confluence-attachment-${createSafePageIdSegment(attachmentId)}`),
+    extension,
+  };
 }
 
 function createAttachmentLookupKey(attachmentTitle: string): string {

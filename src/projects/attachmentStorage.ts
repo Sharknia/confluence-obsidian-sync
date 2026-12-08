@@ -10,7 +10,8 @@ export interface AttachmentFileToWrite {
   vaultPath: string;
   downloadLink: string;
   versionNumber: number | null;
-  html: string;
+  // 첨부 원본 바이트다. 텍스트로 디코딩하지 않고 그대로 저장한다.
+  bytes: Uint8Array;
 }
 
 export interface WriteAttachmentFilesSuccess {
@@ -58,7 +59,7 @@ function buildStorageErrorFailure(progress = storageFailureProgress(undefined, [
   return {
     ok: false,
     reason: "storage-error",
-    message: "HTML 첨부 파일을 저장할 수 없습니다.",
+    message: "첨부 파일을 저장할 수 없습니다.",
     ...progress
   };
 }
@@ -91,7 +92,7 @@ export async function writeAttachmentFiles(
       }
 
       stage = "write";
-      await storage.write(file.vaultPath, file.html);
+      await storage.write(file.vaultPath, file.bytes);
       completedPaths.push(file.vaultPath);
     }
 

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, realpath, writeFile, link, unlink, rename } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ProjectStorageAdapter } from "../projects/projectStorage";
@@ -6,6 +6,11 @@ import { StorageGuardError } from "../projects/storageFailure";
 
 function isMissing(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
+
+// 텍스트와 바이너리를 같은 기준으로 비교하도록 파일 원본 바이트의 해시를 스냅샷으로 둔다.
+function digestContent(data: string | Uint8Array): string {
+  return createHash("sha256").update(data).digest("hex");
 }
 
 export function createNodeVaultStorage(vaultPath: string): ProjectStorageAdapter & {
@@ -44,18 +49,18 @@ export function createNodeVaultStorage(vaultPath: string): ProjectStorageAdapter
     }
   }
 
-  async function currentContent(path: string): Promise<string | null> {
-    try { return await readFile(await resolvePath(path), "utf8"); }
+  async function currentDigest(path: string): Promise<string | null> {
+    try { return digestContent(await readFile(await resolvePath(path))); }
     catch (error) { if (isMissing(error)) return null; throw error; }
   }
 
   async function observe(path: string): Promise<void> {
-    if (!snapshots.has(path)) snapshots.set(path, await currentContent(path));
+    if (!snapshots.has(path)) snapshots.set(path, await currentDigest(path));
   }
 
   async function assertUnchanged(path: string): Promise<void> {
     await observe(path);
-    if (await currentContent(path) !== snapshots.get(path)) throw new StorageGuardError("local-changed", path);
+    if (await currentDigest(path) !== snapshots.get(path)) throw new StorageGuardError("local-changed", path);
   }
 
   return {
@@ -74,9 +79,9 @@ export function createNodeVaultStorage(vaultPath: string): ProjectStorageAdapter
     },
     async mkdir(path) { await mkdir(await resolvePath(path), { recursive: true }); },
     async read(path) {
-      const value = await readFile(await resolvePath(path), "utf8");
-      if (!snapshots.has(path)) snapshots.set(path, value);
-      return value;
+      const bytes = await readFile(await resolvePath(path));
+      if (!snapshots.has(path)) snapshots.set(path, digestContent(bytes));
+      return bytes.toString("utf8");
     },
     async write(path, data) {
       await assertUnchanged(path);
@@ -93,7 +98,7 @@ export function createNodeVaultStorage(vaultPath: string): ProjectStorageAdapter
       } finally {
         await unlink(temporary).catch((error: unknown) => { if (!isMissing(error)) throw error; });
       }
-      snapshots.set(path, data);
+      snapshots.set(path, digestContent(data));
     },
     async list(path) {
       const entries = await readdir(await resolvePath(path), { withFileTypes: true });

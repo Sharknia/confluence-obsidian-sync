@@ -131,7 +131,7 @@ const defaultPullTreeAttachmentDownloader: PullTreeAttachmentDownloader = async 
     pageId: file.pageId,
     pageTitle: file.pageTitle,
     title: file.attachmentTitle,
-    mediaType: "text/html",
+    mediaType: null,
     fileSize: null,
     downloadLink: file.downloadLink,
     versionNumber: file.versionNumber
@@ -142,7 +142,7 @@ const defaultPullTreeAttachmentDownloader: PullTreeAttachmentDownloader = async 
     return { ok: false, issue: toAttachmentConversionIssue(result.issue) };
   }
 
-  return { ok: true, file: { ...file, html: result.html } };
+  return { ok: true, file: { ...file, bytes: result.bytes } };
 };
 
   return { fetchTree: defaultPullTreeFetcher, fetchAttachments: defaultPullTreeAttachmentFetcher, downloadAttachment: defaultPullTreeAttachmentDownloader };
@@ -328,7 +328,7 @@ function buildSuccessNoticeSuffix(
   const suffixes: string[] = [];
 
   if (attachmentCount > 0) {
-    suffixes.push(`HTML 첨부 ${attachmentCount}개`);
+    suffixes.push(`첨부 ${attachmentCount}개`);
   }
 
   if (fetchFailureCount > 0) {

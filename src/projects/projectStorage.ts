@@ -8,7 +8,8 @@ export interface ProjectStorageAdapter {
   assertUnchanged?(path: string): Promise<void>;
   mkdir(path: string): Promise<void>;
   read(path: string): Promise<string>;
-  write(path: string, data: string): Promise<void>;
+  // 문자열은 UTF-8 텍스트로, Uint8Array는 첨부 원본 바이트 그대로 저장한다.
+  write(path: string, data: string | Uint8Array): Promise<void>;
   list(path: string): Promise<{ files: string[]; folders: string[] }>;
   rename(fromPath: string, toPath: string): Promise<void>;
 }

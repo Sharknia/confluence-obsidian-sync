@@ -192,6 +192,47 @@ d">A [ref] link</a>
     });
   });
 
+  it("embeds downloaded page attachment images as Obsidian embeds", () => {
+    const resolvedFileNames: string[] = [];
+    const result = convertConfluenceStorageToMarkdown(
+      `
+      <ac:image ac:width="400"><ri:attachment ri:filename="diagram.png" /></ac:image>
+      <p>Inline <ac:image><ri:attachment ri:filename="icon.svg" /></ac:image> image</p>
+    `,
+      {
+        resolveAttachmentLinkTarget: (attachmentFileName) => {
+          resolvedFileNames.push(attachmentFileName);
+          return `confluence/Root/Root.assets/${attachmentFileName}`;
+        },
+      },
+    );
+
+    expect(resolvedFileNames).toEqual(["diagram.png", "icon.svg"]);
+    expect(result).toEqual({
+      markdown: "![[confluence/Root/Root.assets/diagram.png]]\n\nInline ![[confluence/Root/Root.assets/icon.svg]] image",
+      warnings: [],
+    });
+  });
+
+  it("does not resolve attachment images that belong to another page or were not downloaded", () => {
+    const resolvedFileNames: string[] = [];
+    const result = convertConfluenceStorageToMarkdown(
+      `
+      <ac:image><ri:attachment ri:filename="shared.png"><ri:page ri:content-title="Other Page" /></ri:attachment></ac:image>
+      <ac:image><ri:attachment ri:filename="missing.png" /></ac:image>
+    `,
+      {
+        resolveAttachmentLinkTarget: (attachmentFileName) => {
+          resolvedFileNames.push(attachmentFileName);
+          return null;
+        },
+      },
+    );
+
+    expect(resolvedFileNames).toEqual(["missing.png"]);
+    expect(result).toEqual({ markdown: "", warnings: [] });
+  });
+
   it("converts Confluence code macros to fenced code blocks", () => {
     const result = convertConfluenceStorageToMarkdown(`
       <ac:structured-macro ac:name="code">

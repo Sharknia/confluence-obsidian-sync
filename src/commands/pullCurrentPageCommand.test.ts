@@ -36,8 +36,10 @@ function createStorage(initialFiles: Record<string, string>): StorageMock {
       return content === undefined ? Promise.reject(new Error("missing file")) : Promise.resolve(content);
     },
     write: (path, data) => {
-      writes.push({ path, data });
-      files.set(path, data);
+      // 이 명령은 Markdown 텍스트만 쓰므로 가짜 저장소도 문자열로 보관한다.
+      const text = typeof data === "string" ? data : new TextDecoder().decode(data);
+      writes.push({ path, data: text });
+      files.set(path, text);
       return Promise.resolve();
     },
     list: () => Promise.resolve({ files: [], folders: [] }),

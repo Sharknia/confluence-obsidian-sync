@@ -73,7 +73,7 @@ function renderBlockNode(
   }
 
   if (tagName === "ac:image") {
-    return renderConfluenceImage(node);
+    return renderConfluenceImage(node, options);
   }
 
   if (tagName === "ac:structured-macro") {
@@ -121,7 +121,7 @@ function renderInlineNode(
   }
 
   if (tagName === "ac:image") {
-    return renderConfluenceImage(node);
+    return renderConfluenceImage(node, options);
   }
 
   if (tagName === "br") {
@@ -443,7 +443,13 @@ function renderConfluenceLink(
   return label;
 }
 
-function renderConfluenceImage(imageElement: Element): string {
+function renderConfluenceImage(imageElement: Element, options: ConfluenceStorageToMarkdownOptions): string {
+  const attachmentImageEmbed = renderAttachmentImageEmbed(imageElement, options);
+
+  if (attachmentImageEmbed !== null) {
+    return attachmentImageEmbed;
+  }
+
   const imageUrl =
     (imageElement.getAttribute("ac:src") ?? "").trim() ||
     (findFirstDescendantElementByTagName(imageElement, "ri:url")?.getAttribute("ri:value") ?? "").trim();
@@ -453,6 +459,28 @@ function renderConfluenceImage(imageElement: Element): string {
   }
 
   return renderMarkdownImage("image", imageUrl);
+}
+
+function renderAttachmentImageEmbed(
+  imageElement: Element,
+  options: ConfluenceStorageToMarkdownOptions,
+): string | null {
+  const attachmentElement = findFirstChildElementByTagName(imageElement, "ri:attachment");
+
+  // 다른 페이지의 첨부를 가리키는 이미지는 현재 페이지 첨부와 이름이 같아도 연결하지 않는다.
+  if (attachmentElement === null || getElementChildren(attachmentElement).length > 0) {
+    return null;
+  }
+
+  const attachmentFileName = (attachmentElement.getAttribute("ri:filename") ?? "").trim();
+
+  if (attachmentFileName.length === 0) {
+    return null;
+  }
+
+  const attachmentLinkTarget = options.resolveAttachmentLinkTarget?.(attachmentFileName)?.trim() ?? "";
+
+  return attachmentLinkTarget.length > 0 ? `![[${escapeObsidianWikiLinkPart(attachmentLinkTarget)}]]` : null;
 }
 
 function findMacroParameterValue(macroElement: Element, parameterName: string): string {
