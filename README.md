@@ -2,7 +2,7 @@
 
 Confluence 문서를 편집 가능한 로컬 Markdown 작업 사본으로 내려받고, 문서 하나를 다시 업로드하는 무료 로컬 도구입니다. Obsidian 플러그인과 앱 없이 실행하는 Node CLI가 같은 변환·동기화 정책을 사용합니다.
 
-현재 버전: `0.1.64`
+현재 버전: `0.1.65`
 
 ## Obsidian 없이 사용하는 CLI
 
@@ -119,7 +119,7 @@ pnpm run package:plugin
 2. 생성된 zip을 새 vault의 플러그인 폴더에 풉니다.
 
 ```text
-dist/confluence-obsidian-sync-0.1.64.zip
+dist/confluence-obsidian-sync-0.1.65.zip
 ```
 
 zip을 풀면 다음 폴더가 생겨야 합니다.
