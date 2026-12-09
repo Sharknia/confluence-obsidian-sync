@@ -71,7 +71,7 @@ describe("convertConfluenceStorageToMarkdown", () => {
     });
   });
 
-  it("escapes Obsidian wikilink target and label when converting Confluence page links", () => {
+  it("renders page links whose target has wikilink-unsafe characters as exact-path Markdown links", () => {
     const result = convertConfluenceStorageToMarkdown(
       `
         <p>
@@ -84,12 +84,70 @@ describe("convertConfluenceStorageToMarkdown", () => {
       `,
       {
         resolvePageLinkTarget: () => `Docs | Team]
-          API`,
+API`,
       },
     );
 
     expect(result).toEqual({
-      markdown: "[[Docs ¦ Team API|API ¦ Sync]]",
+      markdown: "[API | Sync\\]](<Docs | Team]%0AAPI.md>)",
+      warnings: [],
+    });
+  });
+
+  it("links pages under bracketed folders with the exact vault path instead of a wikilink", () => {
+    const result = convertConfluenceStorageToMarkdown(
+      `
+        <p>
+          <ac:link><ri:page ri:content-title="[R2] 감사 로그 기획서" /></ac:link>
+          <ac:link><ri:page ri:content-title="일반 문서" /></ac:link>
+        </p>
+      `,
+      {
+        resolvePageLinkTarget: (contentTitle) =>
+          contentTitle === "일반 문서"
+            ? "confluence/기획/일반 문서"
+            : `confluence/기획/[Safety DB] 상위기획서/${contentTitle}`,
+      },
+    );
+
+    expect(result).toEqual({
+      markdown:
+        "[\\[R2\\] 감사 로그 기획서](<confluence/기획/[Safety DB] 상위기획서/[R2] 감사 로그 기획서.md>) [[confluence/기획/일반 문서]]",
+      warnings: [],
+    });
+  });
+
+  it("links and embeds attachments under wikilink-unsafe paths as exact-path Markdown links", () => {
+    const result = convertConfluenceStorageToMarkdown(
+      `
+        <ac:structured-macro ac:name="view-file">
+          <ac:parameter ac:name="name"><ri:attachment ri:filename="[v2] spec^1.pdf" /></ac:parameter>
+        </ac:structured-macro>
+        <ac:image><ri:attachment ri:filename="image-20261203-045136.png" /></ac:image>
+      `,
+      {
+        resolveAttachmentLinkTarget: (attachmentFileName) =>
+          `confluence/02. 상위 기획서/[Safety DB] 상위기획서 - Export.assets/${attachmentFileName}`,
+      },
+    );
+
+    expect(result).toEqual({
+      markdown: [
+        "[\\[v2\\] spec^1.pdf](<confluence/02. 상위 기획서/[Safety DB] 상위기획서 - Export.assets/[v2] spec^1.pdf>)",
+        "![image-20261203-045136.png](<confluence/02. 상위 기획서/[Safety DB] 상위기획서 - Export.assets/image-20261203-045136.png>)",
+      ].join("\n\n"),
+      warnings: [],
+    });
+  });
+
+  it("percent-encodes characters that cannot appear inside an angle-bracket link destination", () => {
+    const result = convertConfluenceStorageToMarkdown(
+      `<ac:image><ri:attachment ri:filename="chart.png" /></ac:image>`,
+      { resolveAttachmentLinkTarget: () => "confluence/[A] 100% <draft>\\notes\r\n/chart.png" },
+    );
+
+    expect(result).toEqual({
+      markdown: "![chart.png](<confluence/[A] 100%25 %3Cdraft%3E%5Cnotes%0D%0A/chart.png>)",
       warnings: [],
     });
   });

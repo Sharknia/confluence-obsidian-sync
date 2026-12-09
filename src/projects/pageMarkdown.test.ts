@@ -308,6 +308,56 @@ describe("buildPageMarkdownFiles", () => {
     ]);
   });
 
+  it("links bracketed page folders and their attachments with exact vault-path Markdown links", async () => {
+    const parentPage = createPage({
+      pageId: "100",
+      title: "[Safety DB] 상위기획서 - Export",
+      bodyStorageValue: '<ac:image><ri:attachment ri:filename="image-20261203-045136.png" /></ac:image>',
+    });
+    const childPage = createPage({
+      pageId: "200",
+      title: "Export 범위 정의",
+      parentId: "100",
+      depth: 1,
+      bodyStorageValue: '<p><ac:link><ri:page ri:content-title="[Safety DB] 상위기획서 - Export" /></ac:link></p>',
+    });
+    const root: ConfluencePageTreeNode = { ...parentPage, children: [{ ...childPage, children: [] }] };
+    const attachmentVaultPath =
+      "confluence/Root/[Safety DB] 상위기획서 - Export.assets/image-20261203-045136.png";
+
+    const result = await buildPageMarkdownFiles({
+      projectRootPath: "confluence/Root",
+      root,
+      pages: [parentPage, childPage],
+      availableAttachmentFilesByPageId: new Map([
+        [
+          "100",
+          [
+            {
+              attachmentFileId: "att-png::0",
+              pageId: "100",
+              pageTitle: parentPage.title,
+              attachmentId: "att-png",
+              attachmentTitle: "image-20261203-045136.png",
+              vaultPath: attachmentVaultPath,
+              downloadLink: "/wiki/download/attachments/100/image-20261203-045136.png",
+              versionNumber: 1,
+            },
+          ],
+        ],
+      ]),
+      pathExists: () => Promise.resolve(false),
+    });
+
+    const parentFile = result.files.find((file) => file.pageId === "100");
+    const childFile = result.files.find((file) => file.pageId === "200");
+    expect(parentFile?.vaultPath).toBe("confluence/Root/[Safety DB] 상위기획서 - Export.md");
+    expect(parentFile?.content).toContain(`![image-20261203-045136.png](<${attachmentVaultPath}>)`);
+    expect(childFile?.content).toContain(
+      "[\\[Safety DB\\] 상위기획서 - Export](<confluence/Root/[Safety DB] 상위기획서 - Export.md>)",
+    );
+  });
+
   it("plans attachment paths that keep each attachment's own extension", async () => {
     const rootPage = createPage({ pageId: "100", title: "Root" });
     const root: ConfluencePageTreeNode = { ...rootPage, children: [] };
