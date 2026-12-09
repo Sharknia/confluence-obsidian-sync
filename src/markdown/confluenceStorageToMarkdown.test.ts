@@ -913,5 +913,65 @@ console.log(answer);]]></ac:plain-text-body>
       expect(result.markdown).toBe("==조회 기능:== 설명");
     });
   });
+
+  describe("tables", () => {
+    const convertTable = (rowsHtml: string) => convertConfluenceStorageToMarkdown(`<table><tbody>${rowsHtml}</tbody></table>`).markdown;
+
+    it("repeats row-spanned values in every spanned row", () => {
+      expect(convertTable(
+        '<tr><th>구분</th><th>값</th></tr><tr><td rowspan="2">A</td><td>1</td></tr><tr><td>2</td></tr>',
+      )).toBe(["| 구분 | 값 |", "| --- | --- |", "| A | 1 |", "| A | 2 |"].join("\n"));
+    });
+
+    it("repeats column-spanned values in every spanned column", () => {
+      expect(convertTable(
+        '<tr><th>a</th><th>b</th><th>c</th></tr><tr><td colspan="2">합침</td><td>3</td></tr>',
+      )).toBe(["| a | b | c |", "| --- | --- | --- |", "| 합침 | 합침 | 3 |"].join("\n"));
+    });
+
+    it("fills header groups that mix row and column spans", () => {
+      expect(convertTable([
+        '<tr><th rowspan="2">항목</th><th colspan="2">기간</th></tr>',
+        "<tr><th>시작</th><th>끝</th></tr>",
+        "<tr><td>X</td><td>1</td><td>2</td></tr>",
+      ].join(""))).toBe([
+        "| 항목 | 기간 | 기간 |",
+        "| --- | --- | --- |",
+        "| 항목 | 시작 | 끝 |",
+        "| X | 1 | 2 |",
+      ].join("\n"));
+    });
+
+    it("clips row spans past the last row and treats invalid spans as one cell", () => {
+      expect(convertTable(
+        '<tr><th colspan="0">a</th><th colspan="x">b</th></tr><tr><td rowspan="5">c</td><td>d</td></tr>',
+      )).toBe(["| a | b |", "| --- | --- |", "| c | d |"].join("\n"));
+    });
+
+    it("separates paragraphs and lists inside cells with line breaks", () => {
+      expect(convertTable([
+        "<tr><th>설명</th><th>규칙</th></tr>",
+        "<tr><td><p>첫째</p><p></p><p>둘째</p></td>",
+        "<td><p>기준</p><ul><li>가<ul><li>가-1</li></ul></li><li>나 | 다</li></ul></td></tr>",
+      ].join(""))).toBe([
+        "| 설명 | 규칙 |",
+        "| --- | --- |",
+        "| 첫째<br>둘째 | 기준<br>- 가<br>  - 가-1<br>- 나 \\| 다 |",
+      ].join("\n"));
+    });
+
+    it("renders headings in cells as bold text and drops rules and quote markers", () => {
+      expect(convertTable([
+        "<tr><th>내용</th></tr>",
+        "<tr><td><h3><strong>예외</strong> 항목</h3><hr /><blockquote><p>인용 문장</p></blockquote><p>본문</p></td></tr>",
+      ].join(""))).toBe(["| 내용 |", "| --- |", "| **예외 항목**<br>인용 문장<br>본문 |"].join("\n"));
+    });
+
+    it("groups inline content placed directly in cells", () => {
+      expect(convertTable(
+        "<tr><th>내용</th></tr><tr><td><strong>굵게</strong> 글자<p>문단</p></td></tr>",
+      )).toBe(["| 내용 |", "| --- |", "| **굵게** 글자<br>문단 |"].join("\n"));
+    });
+  });
 });
 

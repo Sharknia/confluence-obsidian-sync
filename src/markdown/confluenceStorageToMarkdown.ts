@@ -89,6 +89,8 @@ const EMPTY_BACKGROUND_COLOR_VALUES = new Set(["transparent", "inherit", "initia
 // CommonMark 짝 판정에서 구두점으로 보는 문자(유니코드 구두점·기호)와 공백 문자다.
 const PUNCTUATION_CHARACTER_PATTERN = /[\p{P}\p{S}]/u;
 const WHITESPACE_CHARACTER_PATTERN = /[\s\p{Zs}]/u;
+// HTML이 허용하는 colspan 최댓값이다. 잘못된 큰 값이 표를 부풀리지 않게 막는다.
+const MAX_TABLE_COLUMN_SPAN = 1000;
 // 블록 자리에 나와도 앞뒤 글자와 한 문단으로 묶어야 하는 인라인 요소다.
 const INLINE_TAG_NAMES = new Set([
   "a",
@@ -578,12 +580,27 @@ function renderMacroBodyCallout(
   return `${calloutHeader}\n${quoteMarkdownForCallout(bodyMarkdown)}`;
 }
 
-// 블록 자리에 연달아 나온 글자·링크 같은 인라인 노드는 한 문단으로 묶어 인라인 규칙으로 렌더한다.
 function renderBlockChildren(
   element: Element,
   warnings: ConfluenceStorageToMarkdownWarning[],
   options: ConfluenceStorageToMarkdownOptions,
 ): string {
+  return renderChildBlocks(element, warnings, options, renderBlockNode).join("\n\n");
+}
+
+type BlockNodeRenderer = (
+  node: ChildNode,
+  warnings: ConfluenceStorageToMarkdownWarning[],
+  options: ConfluenceStorageToMarkdownOptions,
+) => string;
+
+// 블록 자리에 연달아 나온 글자·링크 같은 인라인 노드는 한 문단으로 묶어 인라인 규칙으로 렌더한다.
+function renderChildBlocks(
+  element: Element,
+  warnings: ConfluenceStorageToMarkdownWarning[],
+  options: ConfluenceStorageToMarkdownOptions,
+  renderBlock: BlockNodeRenderer,
+): string[] {
   const blocks: string[] = [];
   let inlineRun: ChildNode[] = [];
 
@@ -601,12 +618,12 @@ function renderBlockChildren(
     }
 
     flushInlineRun();
-    blocks.push(renderBlockNode(node, warnings, options));
+    blocks.push(renderBlock(node, warnings, options));
   }
 
   flushInlineRun();
 
-  return blocks.filter((block) => block.length > 0).join("\n\n");
+  return blocks.filter((block) => block.length > 0);
 }
 
 function isInlineNode(node: ChildNode): boolean {
@@ -698,19 +715,91 @@ function renderTable(
     return "";
   }
 
-  const tableCells = rows.map((row) => getElementChildren(row).filter((cell) => isTableCellTagName(getNormalizedTagName(cell))));
-  const columnCount = Math.max(...tableCells.map((cells) => cells.length));
+  const grid = buildTableGrid(rows, (cell) => escapeMarkdownTableCell(renderTableCellContent(cell, warnings, options)));
+  const columnCount = Math.max(...grid.map((rowValues) => rowValues.length));
 
   if (columnCount === 0) {
     return "";
   }
 
-  const [headerCells = [], ...bodyRows] = tableCells;
-  const header = renderMarkdownTableRow(headerCells, columnCount, warnings, options);
+  const [headerValues = [], ...bodyRows] = grid;
+  const header = renderMarkdownTableRow(headerValues, columnCount);
   const separator = renderMarkdownTableSeparator(columnCount);
-  const body = bodyRows.map((rowCells) => renderMarkdownTableRow(rowCells, columnCount, warnings, options));
+  const body = bodyRows.map((rowValues) => renderMarkdownTableRow(rowValues, columnCount));
 
   return [header, separator, ...body].join("\n");
+}
+
+// rowspan·colspan으로 병합된 칸은 병합된 모든 자리에 같은 값을 반복한다. 빈칸으로 두면 "값 없음"으로 읽힌다.
+function buildTableGrid(rows: Element[], renderCell: (cell: Element) => string): string[][] {
+  const grid: (string | undefined)[][] = rows.map(() => []);
+
+  rows.forEach((row, rowIndex) => {
+    const rowValues = grid[rowIndex] ?? [];
+    let columnIndex = 0;
+
+    for (const cell of getElementChildren(row).filter((child) => isTableCellTagName(getNormalizedTagName(child)))) {
+      while (rowValues[columnIndex] !== undefined) {
+        columnIndex += 1;
+      }
+
+      const value = renderCell(cell);
+      const rowSpan = Math.min(readTableCellSpan(cell, "rowspan"), rows.length - rowIndex);
+      const columnSpan = Math.min(readTableCellSpan(cell, "colspan"), MAX_TABLE_COLUMN_SPAN);
+
+      for (let rowOffset = 0; rowOffset < rowSpan; rowOffset += 1) {
+        const spannedRowValues = grid[rowIndex + rowOffset] ?? [];
+
+        for (let columnOffset = 0; columnOffset < columnSpan; columnOffset += 1) {
+          spannedRowValues[columnIndex + columnOffset] = value;
+        }
+      }
+
+      columnIndex += columnSpan;
+    }
+  });
+
+  return grid.map((rowValues) => Array.from({ length: rowValues.length }, (_, index) => rowValues[index] ?? ""));
+}
+
+function readTableCellSpan(cell: Element, attributeName: "rowspan" | "colspan"): number {
+  const span = Number.parseInt(cell.getAttribute(attributeName) ?? "", 10);
+  return Number.isFinite(span) && span >= 1 ? span : 1;
+}
+
+// 칸 안의 블록은 줄바꿈으로 구분하고(표 행에서는 <br>), 표 칸에서 쓸 수 없는 제목·구분선·인용 문법은 칸 전용 규칙으로 바꾼다.
+function renderTableCellContent(
+  cellElement: Element,
+  warnings: ConfluenceStorageToMarkdownWarning[],
+  options: ConfluenceStorageToMarkdownOptions,
+): string {
+  return renderChildBlocks(cellElement, warnings, options, renderTableCellBlockNode).join("\n");
+}
+
+function renderTableCellBlockNode(
+  node: ChildNode,
+  warnings: ConfluenceStorageToMarkdownWarning[],
+  options: ConfluenceStorageToMarkdownOptions,
+): string {
+  if (!isElement(node)) {
+    return renderBlockNode(node, warnings, options);
+  }
+
+  const tagName = getNormalizedTagName(node);
+
+  if (isHeadingTagName(tagName)) {
+    return wrapWithInlineFormatMarkers(renderInlineChildren(node, warnings, options).trim(), INLINE_FORMATS.strong);
+  }
+
+  if (tagName === "hr") {
+    return "";
+  }
+
+  if (tagName === "blockquote") {
+    return renderTableCellContent(node, warnings, options);
+  }
+
+  return renderBlockNode(node, warnings, options);
 }
 
 function collectTableRows(element: Element): Element[] {
@@ -732,17 +821,8 @@ function collectTableRows(element: Element): Element[] {
   return rows;
 }
 
-function renderMarkdownTableRow(
-  cells: Element[],
-  columnCount: number,
-  warnings: ConfluenceStorageToMarkdownWarning[],
-  options: ConfluenceStorageToMarkdownOptions,
-): string {
-  const values = Array.from({ length: columnCount }, (_, index) => {
-    const cell = cells[index];
-    return cell ? escapeMarkdownTableCell(renderInlineChildren(cell, warnings, options).trim()) : "";
-  });
-
+function renderMarkdownTableRow(rowValues: string[], columnCount: number): string {
+  const values = Array.from({ length: columnCount }, (_, index) => rowValues[index] ?? "");
   return `| ${values.join(" | ")} |`;
 }
 
