@@ -1,4 +1,4 @@
-import { parseConfluencePageUrl } from "../confluence/pageUrl";
+import { buildConfluencePageViewUrl, parseConfluencePageUrl } from "../confluence/pageUrl";
 import { createHash } from "crypto";
 import type { ConfluenceAttachment } from "../confluence/attachments";
 import type {
@@ -274,6 +274,7 @@ export async function buildPageMarkdownFiles(input: BuildPageMarkdownFilesInput)
       markdownConversion = convertStorageToMarkdown(page.bodyStorageValue, {
         resolvePageLinkTarget: (contentTitle) => linkTargetsByTitle.get(contentTitle) ?? contentTitle,
         resolveJiraIssueUrl: (issueKey) => createJiraIssueUrl(page.sourceUrl, issueKey),
+        resolvePageUrl: (pageId) => createConfluencePageUrl(page.sourceUrl, pageId),
         resolveAttachmentLinkTarget: (attachmentFileName) => {
           const availableAttachmentFiles = availableAttachmentFilesByPageId.get(page.pageId) ?? [];
           return availableAttachmentFiles.find(
@@ -410,7 +411,11 @@ function toConversionWarningMessage(warning: ConfluenceStorageToMarkdownWarning)
     return `지원하지 않는 Confluence macro가 Markdown 경고로 변환됐습니다: ${warning.name}`;
   }
 
-  return "Confluence storage 일부가 Markdown 경고로 변환됐습니다.";
+  if (warning.name === "sync-block") {
+    return "다른 페이지의 Confluence 동기화 블록은 내용 대신 원본 링크로 남겼습니다.";
+  }
+
+  return `변환하지 못한 Confluence 콘텐츠를 대체 본문으로 남겼습니다: ${warning.name}`;
 }
 
 interface PagePlacementWithPage {
@@ -680,6 +685,15 @@ function upsertFrontmatterLine(frontmatter: string, key: string, value: string):
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+// 같은 사이트의 다른 Confluence 페이지 주소를 현재 페이지 주소의 origin으로 만든다.
+function createConfluencePageUrl(sourceUrl: string, pageId: string): string | null {
+  try {
+    return buildConfluencePageViewUrl(new URL(sourceUrl).origin, pageId);
+  } catch {
+    return null;
+  }
 }
 
 function createJiraIssueUrl(sourceUrl: string, issueKey: string): string | null {

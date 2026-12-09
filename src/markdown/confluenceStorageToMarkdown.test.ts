@@ -973,5 +973,69 @@ console.log(answer);]]></ac:plain-text-body>
       )).toBe(["| 내용 |", "| --- |", "| **굵게** 글자<br>문단 |"].join("\n"));
     });
   });
+
+  describe("rules, quotes and sync blocks", () => {
+    it("converts horizontal rules and block quotes", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        "<p>앞</p><hr /><blockquote><p>첫 인용</p><ul><li>항목</li></ul></blockquote><p>뒤</p>",
+      );
+
+      expect(result).toEqual({ markdown: "앞\n\n---\n\n> 첫 인용\n>\n> - 항목\n\n뒤", warnings: [] });
+    });
+
+    it("uses a thematic break that cannot become a heading underline inside list items", () => {
+      const result = convertConfluenceStorageToMarkdown("<ul><li>항목<hr /></li></ul>");
+
+      expect(result.markdown).toBe("- 항목\n  ***");
+    });
+
+    it("drops empty block quotes", () => {
+      expect(convertConfluenceStorageToMarkdown("<blockquote> </blockquote><p>본문</p>").markdown).toBe("본문");
+    });
+
+    it("renders only the body of bodied sync blocks", () => {
+      const result = convertConfluenceStorageToMarkdown([
+        '<ac:adf-extension><ac:adf-node type="bodied-sync-block">',
+        '<ac:adf-attribute key="resource-id">ea7f7861-4281-4aec-996e-4f9bad6c89bb</ac:adf-attribute>',
+        '<ac:adf-attribute key="local-id">1b1e630b-4877-4c2d-84a8-b8f3cd928d23</ac:adf-attribute>',
+        "<ac:adf-content><h2>공통 필드</h2><p>본문</p></ac:adf-content>",
+        "</ac:adf-node><ac:adf-fallback><h2>공통 필드</h2><p>본문</p></ac:adf-fallback></ac:adf-extension>",
+      ].join(""));
+
+      expect(result).toEqual({ markdown: "## 공통 필드\n\n본문", warnings: [] });
+    });
+
+    it("links reference sync blocks to the source page and warns", () => {
+      const storage = [
+        '<p />',
+        '<ac:adf-extension><ac:adf-node type="sync-block">',
+        '<ac:adf-attribute key="resource-id">confluence-page/23068711/c6c7cb9e-d620-4f0e-99df-5bf8f9f6753b</ac:adf-attribute>',
+        '<ac:adf-attribute key="local-id">4893c0d5-af2e-4919-9526-7f910757f9dd</ac:adf-attribute>',
+        '<ac:adf-mark key="breakout"><ac:adf-attribute key="mode">wide</ac:adf-attribute><ac:adf-attribute key="width">4000</ac:adf-attribute></ac:adf-mark>',
+        "</ac:adf-node><ac:adf-fallback><p>Sync Block</p></ac:adf-fallback></ac:adf-extension>",
+      ].join("");
+
+      expect(convertConfluenceStorageToMarkdown(storage, {
+        resolvePageUrl: (pageId) => `https://example.atlassian.net/wiki/pages/viewpage.action?pageId=${pageId}`,
+      })).toEqual({
+        markdown: "> [!info] Confluence 동기화 블록: 내용은 [원본 페이지](https://example.atlassian.net/wiki/pages/viewpage.action?pageId=23068711)에 있습니다",
+        warnings: [{ type: "unsupported-content", name: "sync-block" }],
+      });
+      expect(convertConfluenceStorageToMarkdown(storage).markdown).toBe(
+        "> [!info] Confluence 동기화 블록: 내용은 원본 페이지(ID 23068711)에 있습니다",
+      );
+    });
+
+    it("renders the fallback of other ADF extensions and warns", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<ac:adf-extension><ac:adf-node type="decision-list"><ac:adf-attribute key="local-id">x</ac:adf-attribute></ac:adf-node><ac:adf-fallback><p>결정 사항</p></ac:adf-fallback></ac:adf-extension>',
+      );
+
+      expect(result).toEqual({
+        markdown: "결정 사항",
+        warnings: [{ type: "unsupported-content", name: "decision-list" }],
+      });
+    });
+  });
 });
 

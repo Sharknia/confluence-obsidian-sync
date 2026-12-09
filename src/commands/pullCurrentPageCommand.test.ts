@@ -148,6 +148,34 @@ describe("runPullCurrentPageCommand", () => {
     expect(notices).toEqual(["Pull Current Page 완료: Confluence version 4, 백업 없음"]);
   });
 
+  it("links reference sync blocks to the source page with the configured Confluence base URL", async () => {
+    const storage = createStorage({ "confluence/Root/Root.md": createLocalMarkdown("Hello\n") });
+    const fetchPage: PullCurrentPageFetcher = () =>
+      Promise.resolve({
+        ok: true,
+        page: {
+          pageId: "100",
+          title: "Root",
+          parentId: null,
+          versionNumber: 4,
+          bodyStorageValue:
+            '<ac:adf-extension><ac:adf-node type="sync-block"><ac:adf-attribute key="resource-id">confluence-page/23068711/c6c7cb9e</ac:adf-attribute></ac:adf-node></ac:adf-extension>'
+        }
+      });
+
+    await runPullCurrentPageCommand({
+      settings: createSettings(),
+      storage,
+      getActiveMarkdownFile: () => ({ path: "confluence/Root/Root.md" }),
+      fetchPage,
+      showNotice: () => undefined
+    });
+
+    expect(storage.files.get("confluence/Root/Root.md")).toContain(
+      "[원본 페이지](https://selta.atlassian.net/wiki/pages/viewpage.action?pageId=23068711)"
+    );
+  });
+
   it("creates detached backup before overwrite when local body changed", async () => {
     const notices: string[] = [];
     const storage = createStorage({

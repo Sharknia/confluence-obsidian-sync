@@ -901,6 +901,53 @@ Other content
     ]);
   });
 
+  it("links reference sync blocks to the source Confluence page and reports a warning", async () => {
+    const page = createPage({
+      bodyStorageValue: [
+        '<ac:adf-extension><ac:adf-node type="sync-block">',
+        '<ac:adf-attribute key="resource-id">confluence-page/23068711/c6c7cb9e</ac:adf-attribute>',
+        "</ac:adf-node><ac:adf-fallback><p>Sync Block</p></ac:adf-fallback></ac:adf-extension>",
+      ].join(""),
+    });
+
+    const result = await buildPageMarkdownFiles({
+      projectRootPath: "confluence/Root",
+      root: { ...page, children: [] },
+      pages: [page],
+      pathExists: () => Promise.resolve(false),
+    });
+
+    expect(result.files[0]?.content).toContain(
+      "[원본 페이지](https://example.atlassian.net/wiki/pages/viewpage.action?pageId=23068711)",
+    );
+    expect(result.conversionIssues).toEqual([
+      {
+        severity: "warning",
+        pageId: "100",
+        title: "Root",
+        message: "다른 페이지의 Confluence 동기화 블록은 내용 대신 원본 링크로 남겼습니다.",
+      },
+    ]);
+  });
+
+  it("reports other unconverted Confluence content by name", async () => {
+    const page = createPage({
+      bodyStorageValue:
+        '<ac:adf-extension><ac:adf-node type="decision-list" /><ac:adf-fallback><p>결정</p></ac:adf-fallback></ac:adf-extension>',
+    });
+
+    const result = await buildPageMarkdownFiles({
+      projectRootPath: "confluence/Root",
+      root: { ...page, children: [] },
+      pages: [page],
+      pathExists: () => Promise.resolve(false),
+    });
+
+    expect(result.conversionIssues.map((issue) => issue.message)).toEqual([
+      "변환하지 못한 Confluence 콘텐츠를 대체 본문으로 남겼습니다: decision-list",
+    ]);
+  });
+
   it("does not report conversion warning issues for supported expand macros", async () => {
     const page = createPage({
       pageId: "68026414",

@@ -5,7 +5,13 @@ export interface UnsupportedConfluenceMacroWarning {
   name: string;
 }
 
-export type ConfluenceStorageToMarkdownWarning = UnsupportedConfluenceMacroWarning;
+// 원문 내용을 Markdown으로 옮기지 못하고 안내나 대체 본문으로 남긴 콘텐츠다(예: 다른 페이지를 참조하는 동기화 블록).
+export interface UnsupportedConfluenceContentWarning {
+  type: "unsupported-content";
+  name: string;
+}
+
+export type ConfluenceStorageToMarkdownWarning = UnsupportedConfluenceMacroWarning | UnsupportedConfluenceContentWarning;
 
 export interface ConfluenceStorageToMarkdownResult {
   markdown: string;
@@ -16,6 +22,7 @@ export interface ConfluenceStorageToMarkdownOptions {
   resolvePageLinkTarget?: (contentTitle: string) => string;
   resolveJiraIssueUrl?: (issueKey: string) => string | null;
   resolveAttachmentLinkTarget?: (attachmentFileName: string) => string | null;
+  resolvePageUrl?: (pageId: string) => string | null;
 }
 
 const ELEMENT_NODE = 1;
@@ -23,6 +30,9 @@ const TEXT_NODE = 3;
 const COMMENT_NODE = 8;
 const DEFAULT_EXPAND_TITLE = "Click here to expand...";
 const WHITEBOARD_LINK_LABEL = "Confluence 화이트보드";
+const SYNC_BLOCK_NOTICE_PREFIX = "> [!info] Confluence 동기화 블록: 내용은";
+// 참조형 동기화 블록의 resource-id는 `confluence-page/<원본 pageId>/<블록 id>` 형식이다.
+const SYNC_BLOCK_SOURCE_PAGE_ID_PATTERN = /^confluence-page\/(\d+)\//u;
 // Confluence 안내 상자 macro 이름과 같은 뜻의 Obsidian 콜아웃 종류다.
 const CALLOUT_TYPE_BY_MACRO_NAME: Readonly<Record<string, string>> = {
   info: "info",
@@ -191,7 +201,67 @@ function renderBlockNode(
     return renderFencedCodeBlock(getNodeTextContent(node).trim(), "");
   }
 
+  if (tagName === "hr") {
+    return "---";
+  }
+
+  if (tagName === "blockquote") {
+    const quotedMarkdown = renderBlockChildren(node, warnings, options).trim();
+    return quotedMarkdown.length === 0 ? "" : quoteMarkdownLines(quotedMarkdown);
+  }
+
+  if (tagName === "ac:adf-extension") {
+    return renderAdfExtension(node, warnings, options);
+  }
+
   return renderBlockChildren(node, warnings, options);
+}
+
+// ADF 확장 중 동기화 블록을 처리한다. 본문형은 본문만, 참조형은 원본 페이지 안내를 남긴다.
+function renderAdfExtension(
+  extensionElement: Element,
+  warnings: ConfluenceStorageToMarkdownWarning[],
+  options: ConfluenceStorageToMarkdownOptions,
+): string {
+  const adfNode = findFirstChildElementByTagName(extensionElement, "ac:adf-node");
+  const nodeType = (adfNode?.getAttribute("type") ?? "").trim();
+
+  if (adfNode !== null && nodeType === "bodied-sync-block") {
+    const contentElement = findFirstChildElementByTagName(adfNode, "ac:adf-content");
+    return contentElement === null ? "" : renderBlockChildren(contentElement, warnings, options);
+  }
+
+  warnings.push({ type: "unsupported-content", name: nodeType.length === 0 ? "adf-extension" : nodeType });
+
+  if (adfNode !== null && nodeType === "sync-block") {
+    return renderSyncBlockReference(adfNode, options);
+  }
+
+  // 그 밖의 확장은 Confluence가 함께 저장한 대체 본문을 보여 준다.
+  const fallbackElement = findFirstChildElementByTagName(extensionElement, "ac:adf-fallback");
+  return fallbackElement === null ? "" : renderBlockChildren(fallbackElement, warnings, options);
+}
+
+function renderSyncBlockReference(adfNode: Element, options: ConfluenceStorageToMarkdownOptions): string {
+  const resourceId = findAdfAttributeValue(adfNode, "resource-id");
+  const sourcePageId = resourceId.match(SYNC_BLOCK_SOURCE_PAGE_ID_PATTERN)?.[1] ?? "";
+
+  if (sourcePageId.length === 0) {
+    return `${SYNC_BLOCK_NOTICE_PREFIX} 다른 페이지에 있습니다`;
+  }
+
+  const sourcePageUrl = options.resolvePageUrl?.(sourcePageId)?.trim() ?? "";
+
+  return sourcePageUrl.length === 0
+    ? `${SYNC_BLOCK_NOTICE_PREFIX} 원본 페이지(ID ${sourcePageId})에 있습니다`
+    : `${SYNC_BLOCK_NOTICE_PREFIX} ${renderMarkdownLink("원본 페이지", sourcePageUrl)}에 있습니다`;
+}
+
+function findAdfAttributeValue(adfNode: Element, key: string): string {
+  const attributeElement = getElementChildren(adfNode).find(
+    (childElement) => getNormalizedTagName(childElement) === "ac:adf-attribute" && childElement.getAttribute("key") === key,
+  );
+  return attributeElement === undefined ? "" : getNodeTextContent(attributeElement).trim();
 }
 
 function renderInlineNode(
@@ -456,6 +526,12 @@ function renderListItemContent(
       continue;
     }
 
+    if (isElement(childNode) && getNormalizedTagName(childNode) === "hr") {
+      // 목록 항목 안에서는 앞 줄과 붙어 `---`가 제목 밑줄로 읽히므로 `***`로 쓴다.
+      blockParts.push("***");
+      continue;
+    }
+
     if (isElement(childNode) && isBlockTagName(getNormalizedTagName(childNode))) {
       blockParts.push(renderBlockNode(childNode, warnings, options));
       continue;
@@ -577,7 +653,7 @@ function renderMacroBodyCallout(
     return calloutHeader;
   }
 
-  return `${calloutHeader}\n${quoteMarkdownForCallout(bodyMarkdown)}`;
+  return `${calloutHeader}\n${quoteMarkdownLines(bodyMarkdown)}`;
 }
 
 function renderBlockChildren(
@@ -634,7 +710,7 @@ function isInlineNode(node: ChildNode): boolean {
   return isElement(node) && INLINE_TAG_NAMES.has(getNormalizedTagName(node));
 }
 
-function quoteMarkdownForCallout(markdown: string): string {
+function quoteMarkdownLines(markdown: string): string {
   return markdown
     .split("\n")
     .map((line) => (line.length === 0 ? ">" : `> ${line}`))
@@ -1042,6 +1118,7 @@ function isHeadingTagName(tagName: string): boolean {
 
 function isBlockTagName(tagName: string): boolean {
   return [
+    "ac:adf-extension",
     "ac:structured-macro",
     "blockquote",
     "div",
@@ -1051,6 +1128,7 @@ function isBlockTagName(tagName: string): boolean {
     "h4",
     "h5",
     "h6",
+    "hr",
     "ol",
     "p",
     "pre",

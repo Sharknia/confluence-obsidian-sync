@@ -95,7 +95,9 @@ export async function runPullCurrentPageCommand({
     return finishCommand(showNotice, "error", remotePageResult.reason, remotePageResult.message);
   }
 
-  const markdownConversion = convertConfluenceStorageToMarkdown(remotePageResult.page.bodyStorageValue);
+  const markdownConversion = convertConfluenceStorageToMarkdown(remotePageResult.page.bodyStorageValue, {
+    resolvePageUrl: (pageId) => buildConfluencePageViewUrl(settings.confluenceBaseUrl, pageId)
+  });
   const remoteBodyMarkdown = `${markdownConversion.markdown}\n`;
   const remoteContent = createPageMarkdownContent({
     pageId: remotePageResult.page.pageId,
