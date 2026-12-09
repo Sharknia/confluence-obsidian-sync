@@ -2,11 +2,11 @@
 
 작성일: 2026-10-06
 
-상태: `0.1.63` 구현과 로컬·실제 API 읽기 검증 완료. 실제 Push 검증은 전용 페이지 지정 후 수행한다.
+상태: `0.1.63` 구현과 로컬·실제 API 읽기 검증 완료. CLI는 Confluence → Obsidian 읽기 전용이다.
 
 ## 목표와 구현 방향
 
-Obsidian을 실행하지 않아도 LLM과 사용자가 터미널에서 Confluence 문서를 Pull하고, 로컬 Markdown을 편집한 뒤 문서 하나를 Push할 수 있게 한다. Obsidian 플러그인과 CLI는 같은 변환·충돌 검사·동기화 정책을 사용한다.
+Obsidian을 실행하지 않아도 LLM과 사용자가 터미널에서 Confluence 문서를 Pull할 수 있게 한다. Confluence 본문은 수정하지 않는다. Obsidian 플러그인과 CLI는 같은 변환·로컬 수정 보호·동기화 정책을 사용한다.
 
 기존 저장소에 Node CLI 진입점과 HTTP·파일 시스템 어댑터를 추가한다. 별도 서버, MCP 서버, 새 동기화 엔진, npm 공개 배포는 첫 구현에 포함하지 않는다. 아래 명령과 결과 계약은 `0.1.63` 구현에 반영했다.
 
@@ -16,8 +16,7 @@ Obsidian을 실행하지 않아도 LLM과 사용자가 터미널에서 Confluenc
 | --- | --- | --- |
 | `src/commands/pullTreeCommand.ts` | 페이지·폴더 트리 Pull, 첨부 처리, Force Pull, 리포트 | Obsidian 기본 fetch 분리, 구조화된 결과 반환 |
 | `src/commands/pullCurrentPageCommand.ts` | 단일 문서 Pull과 연결 해제 백업 | 파일 경로 주입, 확인 필요 상태와 결과 반환 |
-| `src/commands/pushCurrentPageCommand.ts` | 단일 문서 Push, version 충돌 차단, frontmatter 갱신 | 파일 경로 주입, 확인 필요 상태와 결과 반환 |
-| `src/confluence/` | 인증, 연결 확인, pagination, 페이지·첨부 API | Node transport 연결, PUT 반영 상태 보존 |
+| `src/confluence/` | 인증, 연결 확인, pagination, 페이지·첨부 API | Node transport 연결 |
 | `src/projects/projectStorage.ts`, `src/projects/htmlAttachmentStorage.ts` | 저장 어댑터 계약과 파일 적용 | 완료 개수·실패 단계 반환, Node 파일 시스템 어댑터 연결 |
 | `src/projects/pageMarkdown.ts` | frontmatter와 본문 처리 | 단일 문서 명령을 위한 출처 URL 읽기·검증 |
 | `src/projects/pullSyncPolicy.ts` | 로컬 수정 보호, 안전 삭제 계획 | CLI에서도 동일하게 호출 |
@@ -29,7 +28,7 @@ Obsidian을 실행하지 않아도 LLM과 사용자가 터미널에서 Confluenc
 
 공통 command 안의 Obsidian 기본 fetch를 제거하고 플러그인 진입점에서 구성한다. 동적 import라도 esbuild의 Node ESM 번들에서는 Obsidian 정적 import가 최상위에 남으므로 callback 주입만으로 해결하지 않는다. 트리·첨부 수집·다운로드의 기존 조합 로직은 transport를 받는 공통 함수로 유지하고, 플러그인과 CLI가 각자의 transport로 같은 조합을 사용한다. CLI에 첨부 처리 코드를 복제하지 않는다.
 
-`obsidian`의 타입 전용 import는 기존대로 유지할 수 있다. 공통 command의 런타임 import 경로에는 `obsidian`, `window`, `document` 의존성이 없어야 하며, CLI 빌드에서 `obsidian`을 external로 지정해 문제를 숨기지 않는다. Markdown 변환기의 `document`는 `linkedom`이 생성한 로컬 객체이므로 브라우저 전역 의존성과 구별한다. 현재 Push 본문 형식은 ADF가 아닌 Confluence `storage`이며, CLI도 기존 변환 결과를 그대로 사용한다.
+`obsidian`의 타입 전용 import는 기존대로 유지할 수 있다. 공통 command의 런타임 import 경로에는 `obsidian`, `window`, `document` 의존성이 없어야 하며, CLI 빌드에서 `obsidian`을 external로 지정해 문제를 숨기지 않는다. Markdown 변환기의 `document`는 `linkedom`이 생성한 로컬 객체이므로 브라우저 전역 의존성과 구별한다.
 
 ## 첫 구현의 명령 범위
 
@@ -45,7 +44,6 @@ Obsidian을 실행하지 않아도 LLM과 사용자가 터미널에서 Confluenc
 | `pull-tree` | 프로젝트 트리 Pull. 로컬 수정 보호와 안전 삭제 유지 |
 | `pull-tree --force --yes` | 확인 플래그를 받은 뒤 기존 Force Pull 정책으로 실행 |
 | `pull-page --file <경로>` | 지정한 문서 하나를 Pull. 로컬 수정이 있으면 `--yes` 확인 후 백업·덮어쓰기 |
-| `push-page --file <경로> --yes` | 지정한 문서 하나를 기존 원격 페이지에 Push. version 검사 유지 |
 
 모든 실행 명령에서 이미 존재하는 폴더의 `--vault <절대 경로>`를 필수로 받는다. `--help`는 vault 없이 사용할 수 있다. 파일 경로와 `--project` 경로는 vault 기준 상대 경로로 받는다. 현재 작업 디렉터리나 Obsidian 활성 탭으로 대상 vault·문서를 추측하지 않는다.
 
@@ -56,7 +54,6 @@ Obsidian을 실행하지 않아도 LLM과 사용자가 터미널에서 Confluenc
 node dist/cli.mjs check --vault /path/to/vault
 node dist/cli.mjs pull-tree --vault /path/to/vault
 node dist/cli.mjs pull-page --vault /path/to/vault --file 'confluence/프로젝트/문서.md'
-node dist/cli.mjs push-page --vault /path/to/vault --file 'confluence/프로젝트/문서.md' --yes
 
 # Obsidian을 한 번도 실행하지 않은 폴더에서도 환경변수로 시작
 node dist/cli.mjs init --vault /path/to/vault --root 'https://example.atlassian.net/wiki/spaces/SPACE/pages/123'
@@ -89,13 +86,13 @@ CLI에서는 다음 입력을 실행 전에 검증한다.
 - 설정 파일이 존재하지만 JSON이 손상되었다면 오류로 종료한다. 기존 loader의 예외 시 기본값 반환으로 오류를 숨기지 않는다.
 - 연결 URL·이메일·토큰이 누락되면 요청 전에 종료한다. 설정이 없는 CLI에 제품의 회사별 기본 URL·루트를 자동 적용하지 않는다.
 - 선택한 manifest의 URL과 인증 대상 URL이 일치하는지 검사한다. `init --root`도 같은 Confluence 사이트의 URL만 허용한다.
-- `pull-page`·`push-page`는 선택한 프로젝트 내부의 Markdown 파일만 대상으로 하며 기존 frontmatter 필수 조건을 검사한다.
-- 단일 문서에서는 `confluenceSourceUrl`을 읽고 기존 URL 파서를 재사용해 사이트와 pageId가 선택한 연결·frontmatter와 모두 일치하는지 검사한다. 다른 사이트의 파일을 프로젝트 폴더에 복사해도 통과하지 못한다. 검사 실패 시 해당 pageId 조회나 PUT 전에 `source-not-verified`로 차단하며 `--yes`로 우회하지 않는다.
+- `pull-page`는 선택한 프로젝트 내부의 Markdown 파일만 대상으로 하며 기존 frontmatter 필수 조건을 검사한다.
+- 단일 문서에서는 `confluenceSourceUrl`을 읽고 기존 URL 파서를 재사용해 사이트와 pageId가 선택한 연결·frontmatter와 모두 일치하는지 검사한다. 다른 사이트의 파일을 프로젝트 폴더에 복사해도 통과하지 못한다. 검사 실패 시 해당 pageId 조회 전에 `source-not-verified`로 차단하며 `--yes`로 우회하지 않는다.
 - 출처 URL이 없거나 유효하지 않은 예전 문서는 CLI 단일 문서 명령으로 추측해서 연결하지 않는다. 선택한 사이트의 `pull-tree`에서 검증된 산출물을 사용하도록 안내한다. URL 읽기·검증 함수는 공통 로직에 두고, CLI 진입점에서 이 추가 입력 검증을 필수로 적용한다. Obsidian의 기존 예전 문서 처리 방식은 유지한다.
 
 ## 결과와 확인 정책
 
-CLI는 대화형 질문을 띄우지 않는다. 필요한 확인 플래그가 없으면 `confirmation-required`로 종료하고 대상 파일, pageId, 원격 version, 로컬 변경 개수 등 확인 정보를 반환한다. `--yes`는 확인 절차만 대체하며 version 충돌·경로 검사·백업을 우회하지 않는다.
+CLI는 대화형 질문을 띄우지 않는다. 필요한 확인 플래그가 없으면 `confirmation-required`로 종료하고 대상 파일, pageId, 원격 version, 로컬 변경 개수 등 확인 정보를 반환한다. `--yes`는 확인 절차만 대체하며 출처·경로 검사·백업을 우회하지 않는다.
 
 Obsidian은 기존 확인창과 Notice를 유지한다. 공통 command가 구조화된 결과를 반환하고, CLI는 그 결과를 출력한다. 확인 필요 정보도 문자열에서 추출하지 않고 필드로 전달한다. Force Pull 취소 리포트 등 기존 플러그인 동작은 유지한다.
 
@@ -123,20 +120,16 @@ stdout에는 실행 결과 JSON 객체 하나만 출력한다. 진행 메시지�
 | --- | --- |
 | `0` | 성공 또는 변경 없음. 변환 경고는 결과 필드에 포함 |
 | `1` | 설정·인증·네트워크·파일 저장 등 실행 실패. 문서 변경이 없거나 원격 미반영이 확인된 경우 |
-| `2` | 확인 필요, version 충돌, vault 잠금 등 실행 차단·취소 |
-| `3` | 부분 완료 또는 적용 여부 불명: 조회·변환·첨부 실패, 로컬 수정 스킵, 파일 적용 중 실패, 원격 성공·로컬 실패, PUT 반영 여부 불명 |
+| `2` | 확인 필요, 출처·경로 검사, vault 잠금 등 실행 차단·취소 |
+| `3` | 부분 완료 또는 적용 여부 불명: 조회·변환·첨부 실패, 로컬 수정 스킵, 파일 적용 중 실패 |
 
-`status`는 `success`, `unchanged`, `error`, `blocked`, `partial`, `unknown`을 사용한다. `reason`으로 구체적인 원인을 구분한다. 원격 변경 결과는 `remoteState: applied | not-applied | unknown`으로 구분하며 boolean만으로 미반영과 불명을 합치지 않는다. 원격 업로드만 성공한 경우 `remoteState: applied`, `localUpdated: false`, 갱신 version을 반환한다.
-
-PUT이 전송된 뒤 timeout·연결 종료가 발생하면 `remoteState: unknown`으로 반환한다. HTTP 200을 받았으면 반영 성공 사실을 보존하고, 응답 JSON 파싱·본문 읽기·후속 GET 실패로 일반 네트워크 실패에 덮이지 않게 한다. 전송 전 차단과 API가 명시적으로 갱신을 거절한 상태는 `not-applied`이며, 5xx 등 반영 여부를 확정할 수 없는 응답은 `unknown`으로 처리한다.
-
-반영 여부 불명은 `status: unknown`, 종료 코드 `3`이며 자동 재전송하지 않는다. 필요할 때 읽기 재조회로 pageId·version·본문을 대조한다. version 증가만으로 이번 Push 성공을 단정하지 않으며 본문 정규화나 다른 편집 때문에 확인할 수 없으면 불명 상태를 유지한다. LLM에는 원격 상태 확인과 로컬 metadata 복구를 먼저 안내한다.
+`status`는 `success`, `unchanged`, `error`, `blocked`, `partial`, `unknown`을 사용한다. `reason`으로 구체적인 원인을 구분한다.
 
 파일 저장·안전 삭제 이동·첨부 적용 함수는 실패해도 완료 개수, 완료한 경로, 실패 경로와 단계를 반환한다. 결과의 `counts`는 계획 개수가 아닌 실제 완료 개수다. 이미 변경된 파일이 있으면 `partial`로 보고하며, 실패한 쓰기가 일부 파일을 변경했을 가능성이 있으면 완료 개수가 0이어도 일반 무변경 실패로 분류하지 않는다. 전체 트랜잭션이나 롤백 엔진은 추가하지 않는다.
 
 리포트는 성공뿐 아니라 가능한 실패·부분 완료에서도 기록한다. `reportWritten`으로 이번 실행의 기록 여부를 반환하고 기록 실패 시 `reportPath: null`로 반환한다. 이전 `logs/latest.md`를 이번 결과처럼 연결하지 않는다. 파일 적용 후 리포트 저장이 실패하면 `report-write-failed`와 실제 적용 결과를 보존한다.
 
-별도 전체 diff UI나 광범위한 dry-run 엔진은 첫 구현에 넣지 않는다. 위험한 명령은 확인 플래그 없이 실행해 실행 전 확인 정보를 받고, 사용자가 허용한 범위에서 다시 실행한다. 이때 원격 version 등 조건을 재검사한다. 기존 취소 리포트 기록 외에 승인되지 않은 원격 쓰기·문서 덮어쓰기는 하지 않는다.
+별도 전체 diff UI나 광범위한 dry-run 엔진은 첫 구현에 넣지 않는다. 위험한 명령은 확인 플래그 없이 실행해 실행 전 확인 정보를 받고, 사용자가 허용한 범위에서 다시 실행한다. 이때 대상 파일 조건을 재검사한다. 원격 쓰기는 하지 않으며 승인되지 않은 문서 덮어쓰기는 하지 않는다.
 
 ## 파일 보호와 동시 실행
 
@@ -144,15 +137,15 @@ Node 저장 어댑터의 모든 경로는 지정한 vault 내부로 제한한다
 
 같은 vault에서 CLI 여러 개 또는 플러그인과 CLI가 동시에 문서를 갱신하지 못하게 vault 루트의 `.confluence-sync/operation.lock`을 사용한다. 범위는 vault 하나이며, native 파일 생성의 배타 모드를 사용한다. 프로세스 식별 정보와 잠금 소유 식별자를 기록하고 자신의 잠금만 해제한다. 잠금 파일은 Git에서 제외한다.
 
-- CLI의 `init`, 트리·문서 Pull/Push와 플러그인의 프로젝트 생성·Pull/Push가 같은 잠금을 사용한다.
+- CLI의 `init`, 트리·문서 Pull과 플러그인의 프로젝트 생성·Pull이 같은 잠금을 사용한다.
 - `finally`에서 잠금을 해제한다. 프로세스 강제 종료로 남은 잠금은 자동으로 무시하지 않고 경로와 복구 절차를 안내한다.
 - CLI는 플러그인 설정을 읽기만 하므로 별도의 설정 병합·현재 프로젝트 자동 변경은 구현하지 않는다.
 - 원격 요청 중 사용자가 로컬 파일을 편집했으면 쓰기 직전에 현재 파일과 실행 시점 snapshot을 비교해 덮어쓰기를 차단한다. 잠금만으로 에디터의 일반 편집까지 막는다고 가정하지 않는다.
-- 같은 비교를 안전 삭제 이동과 첨부 교체에도 적용한다. 새 파일은 실제 생성 시 배타적으로 생성해 계획 수립 뒤 다른 파일이 같은 경로에 생겼으면 덮어쓰지 않는다. Push 이후 metadata 갱신 전에 로컬 파일이 바뀌었으면 수정본을 보존하고 원격 성공·로컬 미갱신을 반환한다.
+- 같은 비교를 안전 삭제 이동과 첨부 교체에도 적용한다. 새 파일은 실제 생성 시 배타적으로 생성해 계획 수립 뒤 다른 파일이 같은 경로에 생겼으면 덮어쓰지 않는다.
 
 snapshot 비교는 감지한 변경을 보호하는 낙관적 검사다. 공동 잠금에 참여하지 않는 외부 에디터가 최종 검사와 쓰기 사이에 수정하는 경우까지 원자적인 동시 편집 보호를 보장하지 않는다. 동기화 중 같은 파일의 외부 편집을 피하도록 사용 안내에 명시한다.
 
-기존 보호 정책인 로컬 수정 스킵, 단일 Pull 백업, Force Pull 확인, Push version 검사, 불완전한 Pull의 안전 삭제 보류를 CLI에도 적용한다. Force Pull은 기존처럼 백업 없는 덮어쓰기이며 확인 정보에 이를 명시한다.
+기존 보호 정책인 로컬 수정 스킵, 단일 Pull 백업, Force Pull 확인, 불완전한 Pull의 안전 삭제 보류를 CLI에도 적용한다. Force Pull은 기존처럼 백업 없는 덮어쓰기이며 확인 정보에 이를 명시한다.
 
 ## 단계별 작업과 완료 기준
 
@@ -160,9 +153,9 @@ snapshot 비교는 감지한 변경을 보호하는 낙관적 검사다. 공동 
 
 공통 command에서 Obsidian transport의 동적 import와 기본 fetch를 분리한다. 환경별 진입점이 필요한 의존성을 명시적으로 주입하고, 기존 API 조합·첨부 처리 로직은 transport만 바꿔 재사용한다.
 
-Pull Tree, Pull Current Page, Push Current Page에 구조화된 결과를 반환하도록 한다. 하위 파일 적용 함수의 부분 완료 정보와 `pageUpdate.ts`의 원격 반영 상태도 보존한다. Notice와 확인창은 기존대로 동작하게 유지하고 필요한 곳에만 공통 결과 타입을 둔다.
+Pull Tree, Pull Current Page에 구조화된 결과를 반환하도록 한다. 하위 파일 적용 함수의 부분 완료 정보도 보존한다. Notice와 확인창은 기존대로 동작하게 유지하고 필요한 곳에만 공통 결과 타입을 둔다.
 
-완료 기준: 공통 command를 import한 Node ESM 번들에 Obsidian 런타임 import가 없고, CLI 결과 판정에 Notice 문구 파싱이 없다. N번째 파일 저장·이동·첨부 적용과 리포트 기록 실패, PUT 응답 유실, HTTP 200 이후 응답 파싱·후속 GET 실패를 재현해 결과가 실제 적용 상태를 보존한다. 기존 플러그인 테스트와 신규 결과 테스트가 통과한다.
+완료 기준: 공통 command를 import한 Node ESM 번들에 Obsidian 런타임 import가 없고, CLI 결과 판정에 Notice 문구 파싱이 없다. N번째 파일 저장·이동·첨부 적용과 리포트 기록 실패를 재현해 결과가 실제 적용 상태를 보존한다. 기존 플러그인 테스트와 신규 결과 테스트가 통과한다.
 
 ### 2단계 Node 실행 어댑터와 입력 보호
 
@@ -170,7 +163,7 @@ Pull Tree, Pull Current Page, Push Current Page에 구조화된 결과를 반환
 
 HTTP 어댑터는 status, JSON, text, ArrayBuffer를 공통 transport 계약에 맞춘다. HTTP status 수신과 응답 본문 읽기·JSON 파싱의 실패를 구별해 수신한 성공 status를 잃지 않게 한다. JSON이 아닌 첨부 응답과 HTTP 오류도 처리하고 인증 정보가 다른 사이트로 전달되지 않도록 redirect를 검증한다. 첨부 REST 다운로드의 HTTPS `api.media.atlassian.com` redirect만 추가 허용하며, 해당 이동에는 인증·쿠키 등 기존 헤더를 전달하지 않는다. timeout을 두며 쓰기 요청은 자동 재시도하지 않는다.
 
-완료 기준: 임시 vault와 로컬 HTTP 서버로 pagination·비 JSON HTML 첨부·인증 오류·timeout·경로 탈출·심볼릭 링크·동시 실행을 검사한다. 다른 사이트·pageId 불일치·출처 없는 문서가 단일 문서 API 요청 전에 차단되는지 확인한다. 저장·안전 삭제 직전의 로컬 변경, 신규 경로의 뒤늦은 충돌과 Push 후 로컬 변경을 검사한다. CLI 경로에서 Obsidian 런타임을 불러오지 않는다.
+완료 기준: 임시 vault와 로컬 HTTP 서버로 pagination·비 JSON HTML 첨부·인증 오류·timeout·경로 탈출·심볼릭 링크·동시 실행을 검사한다. 다른 사이트·pageId 불일치·출처 없는 문서가 단일 문서 API 요청 전에 차단되는지 확인한다. 저장·안전 삭제 직전의 로컬 변경, 신규 경로의 뒤늦은 충돌을 검사한다. CLI 경로에서 Obsidian 런타임을 불러오지 않는다.
 
 ### 3단계 CLI 진입점과 빌드 연결
 
@@ -184,13 +177,11 @@ HTTP 어댑터는 status, JSON, text, ArrayBuffer를 공통 transport 계약에 
 
 설정된 vault 인증으로 읽기 전용 실제 Confluence smoke test를 수행한다. HTTP status, 페이지·첨부 결과 개수만 기록한다. 페이지 루트와 폴더 루트, 정상 반복 Pull, 부분 조회 실패의 파일 보호를 확인한다.
 
-실제 Push는 사용자가 테스트용으로 지정하고 업로드를 허용한 페이지 하나에서만 수행한다. Pull → Markdown 수정 → Push → 원격 version 재조회까지 검증한다. 인증 정보가 있는 일반 문서를 자동으로 테스트 페이지로 선택하지 않는다. 기존 `smoke-push-current-page.mjs`는 원격 본문을 수정하므로 읽기 검증용으로 실행하지 않는다.
-
-완료 기준: version 충돌·확인 누락 시 PUT이 없고, 로컬 수정 Pull에서 백업이 생성되며, 업로드 성공 후 로컬 metadata가 일치한다. 테스트 페이지 승인이 없으면 실제 Push 검증은 미완료로 명시한다.
+완료 기준: 확인 누락 시 파일이 변경되지 않고, 로컬 수정 Pull에서 백업이 생성된다.
 
 ### 5단계 플러그인 호환성과 사용 문서
 
-Obsidian의 기존 Pull/Push, 취소 리포트, 새 공통 잠금 동작을 확인한다. README에 설치 조건, 명령 예시, 환경변수, 종료 코드, 부분 적용 복구, 잠금 복구를 기록한다. PRD의 CLI 작업 흐름과 업로드 경계를 유지한다.
+Obsidian의 기존 Pull, 취소 리포트, 새 공통 잠금 동작을 확인한다. README에 설치 조건, 명령 예시, 환경변수, 종료 코드, 부분 적용 복구, 잠금 복구를 기록한다. PRD의 CLI 작업 흐름과 읽기 전용 경계를 유지한다.
 
 `pnpm run verify`에 CLI 빌드 검증을 포함하고 `pnpm run prepare:current-vault`를 실행한다. 현재 vault 번들과 `dist/main.js`의 일치를 확인한다. 변경된 UI 안내가 있으면 옛 문구가 설치 번들에 남지 않았는지 검사한다.
 
@@ -198,28 +189,27 @@ Obsidian의 기존 Pull/Push, 취소 리포트, 새 공통 잠금 동작을 확�
 
 ## 최종 수용 기준
 
-- Obsidian 프로세스와 설치 없이 CLI의 프로젝트 생성·Pull·파일 편집·단일 Push 흐름을 수행할 수 있다.
-- 양쪽이 허용하는 유효한 입력에서 플러그인과 CLI의 Markdown 본문·metadata·충돌 판단·안전 삭제 정책이 같다. CLI의 추가 출처 검증은 앞서 명시한 입력 계약을 따른다.
+- Obsidian 프로세스와 설치 없이 CLI의 프로젝트 생성·Pull·단일 문서 Pull 흐름을 수행할 수 있다.
+- 양쪽이 허용하는 유효한 입력에서 플러그인과 CLI의 Markdown 본문·metadata·로컬 수정 판단·안전 삭제 정책이 같다. CLI의 추가 출처 검증은 앞서 명시한 입력 계약을 따른다.
 - CLI 출력은 파싱 가능한 JSON 한 개이고 실패·부분 적용·차단을 종료 코드와 필드로 구별한다.
-- 확인 없이 원격 업로드·강제 덮어쓰기를 실행하지 않으며 `--yes`로 version 검사를 우회하지 못한다.
+- 확인 없이 강제 덮어쓰기를 실행하지 않으며 `--yes`로 출처·경로 검사를 우회하지 못한다.
 - vault 경로 탈출과 협조적인 동기화 명령의 동시 실행을 차단한다. 실행 중 감지된 로컬 변경·새 파일 경로 충돌을 보존하고, 외부 에디터의 비협조적 동시 편집 한계를 명시한다.
-- 저장·이동·리포트 실패와 원격 반영 불명 상태를 일반 무변경 실패로 축약하지 않는다. 이전 리포트를 이번 실행 결과로 오인하게 연결하지 않는다.
-- 실제 API 읽기 검증과 승인된 테스트 페이지 Push 검증, 플러그인 호환 검증의 결과가 각각 남는다.
+- 저장·이동·리포트 실패를 일반 무변경 실패로 축약하지 않는다. 이전 리포트를 이번 실행 결과로 오인하게 연결하지 않는다.
+- 실제 API 읽기 검증과 플러그인 호환 검증의 결과가 각각 남는다.
 - 린트·타입 검사·전체 테스트·플러그인 빌드·CLI 빌드가 통과한다.
 
 ## 범위와 진행 원칙
 
-제품 코드의 중심 변경은 세 command의 환경 의존성 분리·결과 반환, 하위 저장 함수의 부분 완료 정보, PUT 반영 상태 보존, 출처 검증, Node 어댑터, CLI 진입점, 공통 잠금이다. 기존 API·Markdown 변환·파일명 정책을 다시 작성하지 않는다. 필요한 안전 검증 때문에 단순 명령 래퍼만 추가하는 작업보다는 범위가 크다.
+제품 코드의 중심 변경은 두 command의 환경 의존성 분리·결과 반환, 하위 저장 함수의 부분 완료 정보, 출처 검증, Node 어댑터, CLI 진입점, 공통 잠금이다. 기존 API·Markdown 변환·파일명 정책을 다시 작성하지 않는다. 필요한 안전 검증 때문에 단순 명령 래퍼만 추가하는 작업보다는 범위가 크다.
 
-1단계부터 3단계까지 먼저 연결해 실제 실행 경로를 만든 뒤, 4단계와 5단계의 검증으로 완료를 판단한다. 날짜나 작업 시간은 확정하지 않는다. 구현, 실제 Push 테스트 대상 지정, 배포·커밋·푸시는 각각 해당 요청 범위에서 진행한다.
+1단계부터 3단계까지 먼저 연결해 실제 실행 경로를 만든 뒤, 4단계와 5단계의 검증으로 완료를 판단한다. 날짜나 작업 시간은 확정하지 않는다. 구현, 배포·커밋·푸시는 각각 해당 요청 범위에서 진행한다.
 
 ## 검증 기록
 
-- 로컬 subprocess 검증은 Obsidian 런타임 없이 `init → Pull → Markdown 편집 → Push → 단일 Pull 백업`을 수행했다. Node 직접 실행과 pnpm silent 실행의 JSON·종료 코드를 확인했다.
-- 폴더 루트, pagination, HTML 첨부, 출처 차단, 확인 누락, 원격 응답 유실, 리포트 기록 실패, 잠금·경로·로컬 변경 보호를 검사했다.
+- 로컬 subprocess 검증은 Obsidian 런타임 없이 `init → Pull → Markdown 편집 → 단일 Pull 백업`을 수행했다. Node 직접 실행과 pnpm silent 실행의 JSON·종료 코드를 확인했다.
+- 폴더 루트, pagination, HTML 첨부, 출처 차단, 확인 누락, 리포트 기록 실패, 잠금·경로·로컬 변경 보호를 검사했다.
 - 실제 vault 인증의 연결 확인 CLI는 종료 코드 `0`을 반환했다.
 - 읽기 전용 실제 API smoke test: 폴더 트리 114개 페이지, 페이지 루트 1개, HTML 첨부 조회·다운로드 101개, 조회·다운로드 실패 0개. HTTP 200 응답 333건과 302 이동 101건을 확인했다. 이메일·토큰·Authorization·응답 본문을 출력하지 않았다.
 - 실제 iCloud vault에서 생성한 임시 파일로 저장·안전 이동을 검증하고 임시 파일을 정리했다. 기존 문서는 수정하지 않았다.
 - `pnpm run verify`의 린트·타입 검사·테스트 507개·플러그인/CLI 빌드를 통과했다.
 - 현재 vault와 별도 template에 버전 0.1.63 산출물을 반영했다. 실제 Obsidian에서 재로드 후 기존 프로젝트·루트 링크·최근 리포트를 Sync Panel에 표시하는 것을 확인했다. 인증 설정을 변경하지 않았다.
-- 실제 Confluence PUT 검증은 아직 수행하지 않았다. 전용 테스트 페이지가 지정되고 업로드가 허용된 뒤 실행한다.

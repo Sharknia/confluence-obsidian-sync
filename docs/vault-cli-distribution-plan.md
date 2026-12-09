@@ -140,7 +140,7 @@ shebang과 실행 권한을 보장하고 실제 파일 경로를 기준으로 �
 - Node 22 이상에서 성공하고 지원하지 않는 Node에서는 engine-strict 설치가 실패한다.
 - 공백·한국어 경로, 전역 prefix 권한 부족, PATH 미등록, 명령 이름 충돌을 검사한다.
 - 서로 다른 두 vault를 `--vault`로 선택하며 한 vault를 전역 기본값으로 저장하지 않는다.
-- 로컬 API 서버로 전역 명령의 `init → Pull → 편집 → Push`를 검증하고 JSON·종료 코드를 유지한다.
+- 로컬 API 서버로 전역 명령의 `init → Pull → 편집 → 단일 Pull 백업`을 검증하고 JSON·종료 코드를 유지한다.
 - 재설치·버전 교체·제거 후 vault 데이터와 관계없는 전역 패키지가 유지된다.
 
 설치 패키지의 필수 내용이 로컬에 모두 포함돼 있는지 네트워크를 차단한 설치·실행으로 확인한다. npm의 부가 기능이 registry를 조회하는 경우 테스트에서 이를 끄되 일반 사용자 설치에 추가 프로그램 다운로드를 요구하지 않는다.
@@ -157,7 +157,7 @@ shebang과 실행 권한을 보장하고 실제 파일 경로를 기준으로 �
 
 `pnpm run verify`와 설치 패키지 검증을 수행한다. 플러그인 런타임이 바뀌면 기존 지침에 따라 `prepare:current-vault`와 최신 번들 일치·옛 안내 문구 검사를 수행한다. 실제 API 호출 로직을 변경하지 않았다면 포장 방식 변경만을 이유로 업무 문서에 쓰기 smoke test를 실행하지 않는다.
 
-최종 기록에는 제품·설치 패키지 버전, 압축 내용 검사, OS별 설치 결과, 재설치·제거·vault 이동 결과를 남긴다. 기존 실제 Confluence Push 미검증 상태를 이번 설치 검증으로 해결했다고 표시하지 않는다. npm 공개 발행·Release 생성·커밋·푸시는 해당 작업 요청 범위에서 진행한다.
+최종 기록에는 제품·설치 패키지 버전, 압축 내용 검사, OS별 설치 결과, 재설치·제거·vault 이동 결과를 남긴다. npm 공개 발행·Release 생성·커밋·푸시는 해당 작업 요청 범위에서 진행한다.
 
 ## 완료 판단
 
@@ -181,7 +181,7 @@ Astra xhigh의 P2 두 건과 P3 한 건을 반영했다. npm prefix는 쓰기 �
 - 전역 명령으로 서로 다른 vault를 선택했다. `--vault` 누락 시 실패하고 새 vault에 전역 기본값을 저장하지 않았다.
 - 허용된 압축 내용은 package.json·cli.mjs·README.md·LICENSE·THIRD-PARTY-NOTICES.txt 다섯 파일이다. runtime 의존성과 lifecycle script는 없다. ISC·MIT·BSD-2-Clause 고지를 포함했다. 배포 원본에 LICENSE가 없는 boolbase@1.0.0은 upstream 고지를 저장해 포함했다.
 - Node 20.19.0: 실제 npm `--engine-strict` 설치가 EBADENGINE으로 실패했다.
-- Node 22.14.0에 설치한 전역 명령의 실제 vault `check`가 종료 코드 0·connected를 반환했다. API 쓰기 동작은 로컬 HTTP 서버로만 검증했으며 실제 Confluence Push 미검증 상태는 유지한다.
+- Node 22.14.0에 설치한 전역 명령의 실제 vault `check`가 종료 코드 0·connected를 반환했다.
 - `prepare:current-vault` 실행 후 main.js가 dist 산출물과 일치했다. `prepare:vault`에서 실제 template 경로를 명시해 플러그인·CLI 패키지·template.json 버전 0.1.64를 반영했다.
 - 별도 template 저장소의 커밋을 실제 vault ZIP으로 만들고, 압축 해제한 폴더에서 README 설치 명령을 그대로 실행했다. ZIP의 루트 vault 구조와 CLI 0.1.64를 확인하고 배포 폴더를 이동한 후 다른 작업 폴더에서 전역 명령을 실행했다.
 - [GitHub Actions 검증](https://github.com/Sharknia/confluence-obsidian-sync/actions/runs/37435563770): macOS·Linux·Windows × Node 22·24의 6개 설치 작업과 Node 20 engine-strict 거부 검사 모두 통과했다. Windows 테스트는 대소문자가 다른 기존 npm 설정도 제거해 prefix를 격리했고, 기본 tar의 한글 인자 제한은 ASCII 파일명으로 내용 검사를 수행해 해결했다. 설치·실행의 prefix와 vault 경로에는 공백·한글을 유지했다.

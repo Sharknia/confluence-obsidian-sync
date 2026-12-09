@@ -23,10 +23,9 @@
 - Pull 결과 상세 기록은 vault 루트의 `logs/latest.md`에 남긴다.
 - Force Pull Tree는 확인창 승인 후 로컬 수정 파일을 원격 본문으로 덮어쓴다.
 - Force Pull Tree 취소 시 변경된 로컬 파일 목록을 `logs/latest.md`에 남기고 연다.
-- MVP에서는 현재 문서 1개만 Confluence에 업로드한다.
+- Confluence → Obsidian 읽기 전용이며 Confluence 본문을 수정하지 않는다.
 - 자체 RAG 앱과 채팅 UI는 만들지 않는다.
 - Codex, Claude Code, graphify 같은 외부 도구가 vault를 직접 읽는 구조를 전제로 한다.
-- 트리 전체 덮어쓰기, 로컬 기준 페이지 생성/삭제/이동은 MVP에서 제외한다.
 
 ## 구현 원칙
 
@@ -80,12 +79,7 @@
 
 ## MVP 제외 항목
 
-- 트리 전체 Overwrite
-- 로컬 트리 기준 Confluence 페이지 생성
-- 로컬 트리 기준 Confluence 페이지 삭제
-- 로컬 트리 기준 Confluence 페이지 이동
 - 실시간 자동 동기화
 - Git 연동
-- 첨부파일과 이미지의 완전한 round-trip
 - 복잡한 Confluence macro 보존
 - 협업 diff 전용 UI

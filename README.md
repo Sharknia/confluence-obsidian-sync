@@ -1,6 +1,6 @@
 # Confluence Obsidian Sync
 
-Confluence 문서를 편집 가능한 로컬 Markdown 작업 사본으로 내려받고, 문서 하나를 다시 업로드하는 무료 로컬 도구입니다. Obsidian 플러그인과 앱 없이 실행하는 Node CLI가 같은 변환·동기화 정책을 사용합니다.
+Confluence 문서를 편집 가능한 로컬 Markdown 작업 사본으로 내려받는 읽기 전용 무료 로컬 도구입니다. Confluence에서 Obsidian으로 한 방향으로만 동작하며 Confluence 본문을 수정하지 않습니다. Obsidian 플러그인과 앱 없이 실행하는 Node CLI가 같은 변환·동기화 정책을 사용합니다.
 
 현재 버전: `0.1.65`
 
@@ -27,7 +27,6 @@ confluence-sync check --vault '/절대/경로/vault'
 confluence-sync status --vault '/절대/경로/vault'
 confluence-sync pull-tree --vault '/절대/경로/vault'
 confluence-sync pull-page --vault '/절대/경로/vault' --file 'confluence/프로젝트/문서.md'
-confluence-sync push-page --vault '/절대/경로/vault' --file 'confluence/프로젝트/문서.md' --yes
 ```
 
 Windows PowerShell에서도 같은 설치 명령을 사용하며 vault 경로는 `--vault 'C:\Users\사용자\Documents\vault'`처럼 지정합니다.
@@ -83,11 +82,10 @@ confluence-sync pull-tree --vault '/절대/경로/vault' --project 'confluence/�
 | `pull-tree` | 트리 Pull. 로컬 수정본은 스킵하고 원격에서 사라진 문서는 안전 삭제 폴더로 이동 |
 | `pull-tree --force --yes` | 로컬 수정본을 백업 없이 원격 본문으로 덮어쓰기 |
 | `pull-page --file <경로>` | 문서 하나를 Pull. 로컬 수정본이 있으면 `--yes`가 필요하며 연결 해제 백업 생성 |
-| `push-page --file <경로> --yes` | 기존 원격 페이지 하나에 Push. version 충돌 검사 유지 |
 
 `--vault`는 이미 존재하는 폴더의 절대 경로이며 `--project`와 `--file`은 vault 기준 상대 경로입니다. 단일 문서는 선택한 프로젝트 내부에 있어야 하고 frontmatter의 출처 사이트·pageId가 연결 대상과 일치해야 합니다. 출처 정보가 없는 예전 파일은 검증된 Pull Tree 산출물로 다시 시작하세요.
 
-확인 플래그 없이 위험한 명령을 실행하면 `confirmation-required`와 대상·version·로컬 변경 정보를 반환합니다. LLM은 그 결과를 확인하고 사용자가 허용한 범위에서 `--yes`로 다시 실행할 수 있습니다. `--yes`로 version 충돌·출처·경로 검사를 우회할 수 없습니다.
+확인 플래그 없이 위험한 명령을 실행하면 `confirmation-required`와 대상·version·로컬 변경 정보를 반환합니다. LLM은 그 결과를 확인하고 사용자가 허용한 범위에서 `--yes`로 다시 실행할 수 있습니다. `--yes`로 출처·경로 검사를 우회할 수 없습니다.
 
 ### JSON 결과와 복구
 
@@ -97,12 +95,10 @@ stdout은 JSON 객체 하나이며 종료 코드는 다음과 같습니다.
 | --- | --- |
 | `0` | 성공 또는 변경 없음 |
 | `1` | 설정·인증·연결·파일 접근 등 실행 실패 |
-| `2` | 확인 필요, version 충돌, 출처·경로 검사, 다른 동기화 작업의 잠금으로 차단 |
+| `2` | 확인 필요, 출처·경로 검사, 다른 동기화 작업의 잠금으로 차단 |
 | `3` | 부분 완료 또는 적용 여부 불명 |
 
 `status`와 `reason`, 실제 완료 개수인 `counts`, 실패 단계·경로를 확인하세요. Pull 결과의 `reportWritten`이 false이고 `reportPath`가 null이면 이전 리포트를 이번 결과로 판단하면 안 됩니다. 일부 조회·변환이 실패하면 안전 삭제를 보류합니다.
-
-Push의 `remoteState`는 `applied`, `not-applied`, `unknown`입니다. PUT 응답이 유실된 `unknown` 상태나 원격 성공·로컬 metadata 갱신 실패는 자동 재업로드하지 마세요. 원격 version·본문을 확인한 뒤 로컬 metadata를 맞춰야 합니다. 충돌 검사를 우회하기 위해 version을 임의로 올리지 마세요.
 
 CLI와 업데이트된 플러그인은 `.confluence-sync/operation.lock`을 공유합니다. 잠금이 남아 있다면 실행 중인 작업이 없는지 먼저 확인한 뒤 해당 잠금 파일을 제거합니다. 실행 중 감지된 파일 수정과 경로 충돌은 차단하지만, 공동 잠금을 사용하지 않는 외부 에디터의 모든 동시 편집까지 원자적으로 보호하지는 않습니다. 동기화 중 같은 파일을 동시에 편집하지 마세요.
 
