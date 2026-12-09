@@ -880,7 +880,7 @@ Other content
     const page = createPage({
       pageId: "100",
       title: "Root",
-      bodyStorageValue: '<ac:structured-macro ac:name="toc" />',
+      bodyStorageValue: '<ac:structured-macro ac:name="chart" />',
     });
 
     const result = await buildPageMarkdownFiles({
@@ -896,7 +896,7 @@ Other content
         severity: "warning",
         pageId: "100",
         title: "Root",
-        message: "지원하지 않는 Confluence macro가 Markdown 경고로 변환됐습니다: toc",
+        message: "지원하지 않는 Confluence macro가 Markdown 경고로 변환됐습니다: chart",
       },
     ]);
   });

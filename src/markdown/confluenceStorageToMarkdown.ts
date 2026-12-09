@@ -22,6 +22,63 @@ const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 const COMMENT_NODE = 8;
 const DEFAULT_EXPAND_TITLE = "Click here to expand...";
+const WHITEBOARD_LINK_LABEL = "Confluence 화이트보드";
+// Confluence 안내 상자 macro 이름과 같은 뜻의 Obsidian 콜아웃 종류다.
+const CALLOUT_TYPE_BY_MACRO_NAME: Readonly<Record<string, string>> = {
+  info: "info",
+  note: "note",
+  warning: "warning",
+  tip: "tip",
+};
+// 원문에 내용이 없고 Obsidian 개요 창·폴더가 같은 역할을 하는 자동 생성 macro다.
+const GENERATED_NAVIGATION_MACRO_NAMES = new Set(["toc", "pagetree"]);
+// htmlparser2가 닫는 태그 없이 끝나는 요소로 다루는 태그다. 이 태그에 닫는 태그를 붙이면 </br>가 줄바꿈을 한 번 더 만든다.
+const VOID_TAG_NAMES = new Set([
+  "area",
+  "base",
+  "basefont",
+  "br",
+  "col",
+  "command",
+  "embed",
+  "frame",
+  "hr",
+  "image",
+  "img",
+  "input",
+  "keygen",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
+]);
+// 속성값을 따옴표 단위로 읽어 값 안의 `/>`를 태그 끝으로 오인하지 않는다.
+const SELF_CLOSING_TAG_PATTERN =
+  /<([a-zA-Z][\w:.-]*)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/>/g;
+// CDATA와 주석 안의 글자는 태그가 아니므로 정규화하지 않는다.
+const CDATA_OR_COMMENT_PATTERN = /(<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->)/;
+// 블록 자리에 나와도 앞뒤 글자와 한 문단으로 묶어야 하는 인라인 요소다.
+const INLINE_TAG_NAMES = new Set([
+  "a",
+  "ac:emoticon",
+  "ac:inline-comment-marker",
+  "ac:link",
+  "b",
+  "br",
+  "code",
+  "del",
+  "em",
+  "i",
+  "s",
+  "span",
+  "strong",
+  "sub",
+  "sup",
+  "time",
+  "u",
+]);
 // Obsidian 위키링크에서 경로로 쓸 수 없는 문자다. 경로에 있으면 정확한 경로의 Markdown 링크로 렌더한다.
 const WIKI_LINK_UNSAFE_PATH_CHARACTERS = /[[\]#^|]/u;
 
@@ -29,7 +86,7 @@ export function convertConfluenceStorageToMarkdown(
   storageValue: string,
   options: ConfluenceStorageToMarkdownOptions = {},
 ): ConfluenceStorageToMarkdownResult {
-  const { document } = parseHTML(`<main>${storageValue}</main>`);
+  const { document } = parseHTML(`<main>${normalizeSelfClosingTags(storageValue)}</main>`);
   const root = document.querySelector("main");
   const warnings: ConfluenceStorageToMarkdownWarning[] = [];
 
@@ -40,6 +97,20 @@ export function convertConfluenceStorageToMarkdown(
   const markdown = renderBlockChildren(root, warnings, options).trim();
 
   return { markdown, warnings };
+}
+
+// HTML 파서는 `<h3/>`·`<p/>` 같은 자기닫힘을 열린 태그로 읽어 뒤 내용을 삼킨다. 파싱 전에 `<h3></h3>`로 바꾼다.
+function normalizeSelfClosingTags(storageValue: string): string {
+  return storageValue
+    .split(CDATA_OR_COMMENT_PATTERN)
+    .map((part, index) => (index % 2 === 1 ? part : expandSelfClosingTags(part)))
+    .join("");
+}
+
+function expandSelfClosingTags(markup: string): string {
+  return markup.replace(SELF_CLOSING_TAG_PATTERN, (match: string, tagName: string, attributes: string) =>
+    VOID_TAG_NAMES.has(tagName.toLowerCase()) ? match : `<${tagName}${attributes}></${tagName}>`,
+  );
 }
 
 function renderBlockNode(
@@ -59,7 +130,9 @@ function renderBlockNode(
 
   if (isHeadingTagName(tagName)) {
     const headingLevel = Number(tagName.slice(1));
-    return `${"#".repeat(headingLevel)} ${renderInlineChildren(node, warnings, options).trim()}`.trim();
+    const headingText = renderInlineChildren(node, warnings, options).trim();
+    // 내용 없는 제목은 Obsidian에 빈 제목 줄로 보이므로 내지 않는다.
+    return headingText.length === 0 ? "" : `${"#".repeat(headingLevel)} ${headingText}`;
   }
 
   if (tagName === "p") {
@@ -142,7 +215,15 @@ function renderInlineChildren(
   warnings: ConfluenceStorageToMarkdownWarning[],
   options: ConfluenceStorageToMarkdownOptions,
 ): string {
-  return getChildNodes(element)
+  return renderInlineNodes(getChildNodes(element), warnings, options);
+}
+
+function renderInlineNodes(
+  nodes: ChildNode[],
+  warnings: ConfluenceStorageToMarkdownWarning[],
+  options: ConfluenceStorageToMarkdownOptions,
+): string {
+  return nodes
     .map((node) => renderInlineNode(node, warnings, options))
     .join("")
     .replace(/[ \t]+\n/g, "\n")
@@ -162,7 +243,8 @@ function renderList(
     .map((listItem) => {
       const marker = isOrdered ? `${itemNumber++}.` : "-";
       const itemContent = renderListItemContent(listItem, warnings, options);
-      return `${marker} ${indentContinuationLines(itemContent)}`.trimEnd();
+      // 이어지는 줄은 표식 너비(`1. `는 3칸, `- `는 2칸)만큼 들여써야 같은 항목의 하위로 읽힌다.
+      return `${marker} ${indentContinuationLines(itemContent, marker.length + 1)}`.trimEnd();
     })
     .join("\n");
 }
@@ -222,6 +304,28 @@ function renderStructuredMacro(
     return renderExpandMacro(macroElement, warnings, options);
   }
 
+  const calloutType = CALLOUT_TYPE_BY_MACRO_NAME[macroName];
+
+  if (calloutType !== undefined) {
+    return renderCalloutMacro(macroElement, calloutType, warnings, options);
+  }
+
+  if (macroName === "status") {
+    const statusTitle = normalizeWhitespace(findMacroParameterValue(macroElement, "title")).trim();
+    return statusTitle.length === 0 ? "" : renderInlineCode(statusTitle);
+  }
+
+  if (GENERATED_NAVIGATION_MACRO_NAMES.has(macroName)) {
+    return "";
+  }
+
+  if (macroName === "native-embed:whiteboard") {
+    const whiteboardUrl = findMacroParameterValue(macroElement, "url");
+    return whiteboardUrl.length === 0
+      ? `> [!note] ${WHITEBOARD_LINK_LABEL}`
+      : renderMarkdownLink(WHITEBOARD_LINK_LABEL, whiteboardUrl);
+  }
+
   warnings.push({ type: "unsupported-macro", name: macroName });
   return `> [!warning] Confluence macro not converted: ${macroName}`;
 }
@@ -250,9 +354,31 @@ function renderExpandMacro(
 ): string {
   const normalizedTitle = normalizeWhitespace(findMacroParameterValue(macroElement, "title")).trim();
   const title = normalizedTitle.length === 0 ? DEFAULT_EXPAND_TITLE : normalizedTitle;
+
+  return renderMacroBodyCallout(`> [!note]- ${title}`, macroElement, warnings, options);
+}
+
+function renderCalloutMacro(
+  macroElement: Element,
+  calloutType: string,
+  warnings: ConfluenceStorageToMarkdownWarning[],
+  options: ConfluenceStorageToMarkdownOptions,
+): string {
+  const title = normalizeWhitespace(findMacroParameterValue(macroElement, "title")).trim();
+  const calloutHeader = title.length === 0 ? `> [!${calloutType}]` : `> [!${calloutType}] ${title}`;
+
+  return renderMacroBodyCallout(calloutHeader, macroElement, warnings, options);
+}
+
+// macro 본문(ac:rich-text-body)을 콜아웃 머리줄 아래 인용 줄로 붙인다. 본문이 비면 머리줄만 남긴다.
+function renderMacroBodyCallout(
+  calloutHeader: string,
+  macroElement: Element,
+  warnings: ConfluenceStorageToMarkdownWarning[],
+  options: ConfluenceStorageToMarkdownOptions,
+): string {
   const bodyElement = findFirstChildElementByTagName(macroElement, "ac:rich-text-body");
   const bodyMarkdown = bodyElement === null ? "" : renderBlockChildren(bodyElement, warnings, options).trim();
-  const calloutHeader = `> [!note]- ${title}`;
 
   if (bodyMarkdown.length === 0) {
     return calloutHeader;
@@ -261,15 +387,43 @@ function renderExpandMacro(
   return `${calloutHeader}\n${quoteMarkdownForCallout(bodyMarkdown)}`;
 }
 
+// 블록 자리에 연달아 나온 글자·링크 같은 인라인 노드는 한 문단으로 묶어 인라인 규칙으로 렌더한다.
 function renderBlockChildren(
   element: Element,
   warnings: ConfluenceStorageToMarkdownWarning[],
   options: ConfluenceStorageToMarkdownOptions,
 ): string {
-  return getChildNodes(element)
-    .map((node) => renderBlockNode(node, warnings, options))
-    .filter((block) => block.length > 0)
-    .join("\n\n");
+  const blocks: string[] = [];
+  let inlineRun: ChildNode[] = [];
+
+  const flushInlineRun = () => {
+    if (inlineRun.length > 0) {
+      blocks.push(renderInlineNodes(inlineRun, warnings, options).trim());
+      inlineRun = [];
+    }
+  };
+
+  for (const node of getChildNodes(element)) {
+    if (isInlineNode(node)) {
+      inlineRun.push(node);
+      continue;
+    }
+
+    flushInlineRun();
+    blocks.push(renderBlockNode(node, warnings, options));
+  }
+
+  flushInlineRun();
+
+  return blocks.filter((block) => block.length > 0).join("\n\n");
+}
+
+function isInlineNode(node: ChildNode): boolean {
+  if (node.nodeType === TEXT_NODE || node.nodeType === COMMENT_NODE) {
+    return true;
+  }
+
+  return isElement(node) && INLINE_TAG_NAMES.has(getNormalizedTagName(node));
 }
 
 function quoteMarkdownForCallout(markdown: string): string {
@@ -424,7 +578,13 @@ function escapeMarkdownLinkDestination(value: string): string {
 }
 
 function renderMarkdownLink(label: string, destination: string): string {
-  return `[${escapeMarkdownLinkLabel(label)}](${escapeMarkdownLinkDestination(destination)})`;
+  // 라벨이 이미지 하나면 이미지 문법이 깨지지 않도록 이스케이프하지 않고 링크로 감싼다.
+  const renderedLabel = isMarkdownImage(label) ? label : escapeMarkdownLinkLabel(label);
+  return `[${renderedLabel}](${escapeMarkdownLinkDestination(destination)})`;
+}
+
+function isMarkdownImage(value: string): boolean {
+  return /^!\[(?:\\.|[^\]\\\n])*\]\((?:<[^>\n]*>|(?:\\.|[^)\\\s])*)\)$|^!\[\[[^\]\n]*\]\]$/.test(value);
 }
 
 function renderMarkdownImage(label: string, destination: string): string {
@@ -627,6 +787,6 @@ function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ");
 }
 
-function indentContinuationLines(value: string): string {
-  return value.replace(/\n/g, "\n  ");
+function indentContinuationLines(value: string, indentWidth: number): string {
+  return value.replace(/\n/g, `\n${" ".repeat(indentWidth)}`);
 }

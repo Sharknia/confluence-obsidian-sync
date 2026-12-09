@@ -573,25 +573,25 @@ console.log(answer);]]></ac:plain-text-body>
 
   it("keeps unsupported macros visible and returns warnings", () => {
     const result = convertConfluenceStorageToMarkdown(`
-      <ac:structured-macro ac:name="status">
+      <ac:structured-macro ac:name="chart">
         <ac:parameter ac:name="title">Done</ac:parameter>
       </ac:structured-macro>
     `);
 
     expect(result).toEqual({
-      markdown: "> [!warning] Confluence macro not converted: status",
-      warnings: [{ type: "unsupported-macro", name: "status" }],
+      markdown: "> [!warning] Confluence macro not converted: chart",
+      warnings: [{ type: "unsupported-macro", name: "chart" }],
     });
   });
 
   it("keeps unsupported inline macros visible and returns warnings", () => {
     const result = convertConfluenceStorageToMarkdown(`
-      <p>상태 <ac:structured-macro ac:name="status"><ac:parameter ac:name="title">Done</ac:parameter></ac:structured-macro></p>
+      <p>상태 <ac:structured-macro ac:name="chart"><ac:parameter ac:name="title">Done</ac:parameter></ac:structured-macro></p>
     `);
 
     expect(result).toEqual({
-      markdown: "상태 > [!warning] Confluence macro not converted: status",
-      warnings: [{ type: "unsupported-macro", name: "status" }],
+      markdown: "상태 > [!warning] Confluence macro not converted: chart",
+      warnings: [{ type: "unsupported-macro", name: "chart" }],
     });
   });
 
@@ -605,5 +605,244 @@ console.log(answer);]]></ac:plain-text-body>
 
     expect(paragraphResult.markdown).toBe("ab");
     expect(codeResult.markdown).toBe("```\nconst value = \"<keep>\";\n```");
+  });
+
+  describe("lists", () => {
+    it("indents nested lists under ordered items by the ordered marker width", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        "<ol><li>상위<ol><li>하위<ul><li>손자</li></ul></li></ol></li><li>다음</li></ol>",
+      );
+
+      expect(result.markdown).toBe(["1. 상위", "   1. 하위", "      - 손자", "2. 다음"].join("\n"));
+    });
+
+    it("indents continuation lines of two-digit ordered items by four spaces", () => {
+      const items = Array.from({ length: 10 }, (_, index) => `<li>항목${index + 1}</li>`).join("");
+      const result = convertConfluenceStorageToMarkdown(`<ol>${items.replace("항목10", "항목10<ul><li>하위</li></ul>")}</ol>`);
+
+      expect(result.markdown.split("\n").slice(-2)).toEqual(["10. 항목10", "    - 하위"]);
+    });
+
+    it("keeps two-space indentation under bullet items", () => {
+      const result = convertConfluenceStorageToMarkdown("<ul><li>상위<ul><li>하위</li></ul></li></ul>");
+
+      expect(result.markdown).toBe("- 상위\n  - 하위");
+    });
+  });
+
+  describe("self-closing tags", () => {
+    it("does not let an empty self-closing heading swallow the following headings and tables", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        "<h2>앞 제목</h2><h3/><h1>뒤 제목</h1><table><tbody><tr><th>열</th></tr><tr><td>값</td></tr></tbody></table>",
+      );
+
+      expect(result).toEqual({
+        markdown: ["## 앞 제목", "", "# 뒤 제목", "", "| 열 |", "| --- |", "| 값 |"].join("\n"),
+        warnings: [],
+      });
+    });
+
+    it("keeps blocks after a self-closing paragraph as separate blocks", () => {
+      const result = convertConfluenceStorageToMarkdown([
+        "<p>앞 문단</p><p />",
+        '<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[if (a) {\n    run();\n}]]></ac:plain-text-body></ac:structured-macro>',
+        '<p/><ac:image ac:src="https://example.com/a.png"><ri:url ri:value="https://example.com/a.png" /></ac:image>',
+      ].join(""));
+
+      expect(result).toEqual({
+        markdown: [
+          "앞 문단",
+          "",
+          "```",
+          "if (a) {",
+          "    run();",
+          "}",
+          "```",
+          "",
+          "![image](https://example.com/a.png)",
+        ].join("\n"),
+        warnings: [],
+      });
+    });
+
+    it("leaves self-closing tag text inside CDATA untouched", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[<p/><h3 />]]></ac:plain-text-body></ac:structured-macro>',
+      );
+
+      expect(result.markdown).toBe("```\n<p/><h3 />\n```");
+    });
+
+    it("does not duplicate line breaks for self-closing void tags", () => {
+      const result = convertConfluenceStorageToMarkdown("<p>첫째<br/>둘째<BR/>셋째<br /></p>");
+
+      expect(result.markdown).toBe("첫째\n둘째\n셋째");
+    });
+
+    it("does not break on quoted attribute values that contain slash and angle bracket", () => {
+      const result = convertConfluenceStorageToMarkdown('<p data-x="a/>b" /><h1>제목</h1>');
+
+      expect(result.markdown).toBe("# 제목");
+    });
+
+    it("keeps code bodies after empty self-closing macro parameters", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<ac:structured-macro ac:name="code"><ac:parameter ac:name="language" /><ac:plain-text-body><![CDATA[x = 1]]></ac:plain-text-body></ac:structured-macro>',
+      );
+
+      expect(result.markdown).toBe("```\nx = 1\n```");
+    });
+
+    it("keeps link labels after self-closing resource identifiers", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<p><ac:link><ri:page ri:content-title="원문"/><ac:link-body>라벨</ac:link-body></ac:link></p>',
+      );
+
+      expect(result.markdown).toBe("[[원문|라벨]]");
+    });
+
+    it("does not output empty headings", () => {
+      const result = convertConfluenceStorageToMarkdown("<h2>제목</h2><h3>  </h3><p>본문</p>");
+
+      expect(result.markdown).toBe("## 제목\n\n본문");
+    });
+  });
+
+  describe("inline content in block positions", () => {
+    it("groups top-level links and text into one paragraph", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<p>앞</p><a href="https://example.com/view?a=1&amp;b=2">문서</a> 참고<h2>다음</h2>',
+      );
+
+      expect(result.markdown).toBe("앞\n\n[문서](https://example.com/view?a=1&b=2) 참고\n\n## 다음");
+    });
+
+    it("keeps top-level links after a self-closing paragraph", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<p>앞</p><p/><a href="https://example.com/view?a=1&amp;b=2">https://example.com/view?a=1&amp;b=2</a>',
+      );
+
+      expect(result.markdown).toBe("앞\n\n[https://example.com/view?a=1&b=2](https://example.com/view?a=1&b=2)");
+    });
+
+    it("keeps images wrapped by links as linked images", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<a href="https://example.com/app"><ac:image ac:src="https://example.com/i.png"><ri:url ri:value="https://example.com/i.png" /></ac:image></a>',
+      );
+
+      expect(result.markdown).toBe("[![image](https://example.com/i.png)](https://example.com/app)");
+    });
+
+    it("escapes link labels that mix an image with text", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<p><a href="https://example.com/app"><ac:image ac:src="https://example.com/i.png"><ri:url ri:value="https://example.com/i.png" /></ac:image> 앱 [열기]</a></p>',
+      );
+
+      expect(result.markdown).toBe("[!\\[image\\](https://example.com/i.png) 앱 \\[열기\\]](https://example.com/app)");
+    });
+
+    it("groups top-level Confluence links with surrounding text", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<h2>제목</h2>참고: <ac:link><ri:url ri:value="https://example.com/spec" /><ac:link-body>Spec</ac:link-body></ac:link> 확인',
+      );
+
+      expect(result.markdown).toBe("## 제목\n\n참고: [Spec](https://example.com/spec) 확인");
+    });
+  });
+
+  describe("callout macros", () => {
+    it.each([
+      ["info", "info"],
+      ["note", "note"],
+      ["warning", "warning"],
+      ["tip", "tip"],
+    ])("converts %s macros to Obsidian callouts with the title and body", (macroName, calloutType) => {
+      const result = convertConfluenceStorageToMarkdown(`
+        <ac:structured-macro ac:name="${macroName}">
+          <ac:parameter ac:name="title">안내 제목</ac:parameter>
+          <ac:rich-text-body><p>첫 문단</p><ul><li>항목</li></ul></ac:rich-text-body>
+        </ac:structured-macro>
+      `);
+
+      expect(result).toEqual({
+        markdown: [`> [!${calloutType}] 안내 제목`, "> 첫 문단", ">", "> - 항목"].join("\n"),
+        warnings: [],
+      });
+    });
+
+    it("converts callout macros without a title", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<ac:structured-macro ac:name="info"><ac:rich-text-body><p>요약본입니다.</p></ac:rich-text-body></ac:structured-macro>',
+      );
+
+      expect(result).toEqual({ markdown: "> [!info]\n> 요약본입니다.", warnings: [] });
+    });
+
+    it("keeps empty callout macros as callout headers", () => {
+      const result = convertConfluenceStorageToMarkdown('<ac:structured-macro ac:name="note" />');
+
+      expect(result).toEqual({ markdown: "> [!note]", warnings: [] });
+    });
+
+    it("nests callout macros inside expand macros", () => {
+      const result = convertConfluenceStorageToMarkdown(`
+        <ac:structured-macro ac:name="expand">
+          <ac:parameter ac:name="title">자세히</ac:parameter>
+          <ac:rich-text-body>
+            <ac:structured-macro ac:name="note"><ac:rich-text-body><p>임시 작성</p></ac:rich-text-body></ac:structured-macro>
+          </ac:rich-text-body>
+        </ac:structured-macro>
+      `);
+
+      expect(result).toEqual({ markdown: "> [!note]- 자세히\n> > [!note]\n> > 임시 작성", warnings: [] });
+    });
+  });
+
+  describe("status, generated and embed macros", () => {
+    it("keeps status macro titles as inline code", () => {
+      const result = convertConfluenceStorageToMarkdown(`
+        <h2>2.2 Export <ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">Green</ac:parameter><ac:parameter ac:name="title">도메인 리뷰 완료(기획 반영 중)</ac:parameter></ac:structured-macro></h2>
+      `);
+
+      expect(result).toEqual({ markdown: "## 2.2 Export `도메인 리뷰 완료(기획 반영 중)`", warnings: [] });
+    });
+
+    it("drops status macros without a title", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<p>상태 <ac:structured-macro ac:name="status"><ac:parameter ac:name="colour">Grey</ac:parameter></ac:structured-macro></p>',
+      );
+
+      expect(result).toEqual({ markdown: "상태", warnings: [] });
+    });
+
+    it("omits table of contents and page tree macros without warnings", () => {
+      const result = convertConfluenceStorageToMarkdown(`
+        <p>앞</p>
+        <ac:structured-macro ac:name="toc"><ac:parameter ac:name="maxLevel">3</ac:parameter></ac:structured-macro>
+        <ac:structured-macro ac:name="pagetree"><ac:parameter ac:name="root">@self</ac:parameter></ac:structured-macro>
+        <p>뒤</p>
+      `);
+
+      expect(result).toEqual({ markdown: "앞\n\n뒤", warnings: [] });
+    });
+
+    it("links whiteboard embeds to the Confluence original", () => {
+      const result = convertConfluenceStorageToMarkdown(`
+        <ac:structured-macro ac:name="native-embed:whiteboard">
+          <ac:parameter ac:name="url">https://example.atlassian.net/wiki/spaces/SAFE/whiteboard/331153513</ac:parameter>
+        </ac:structured-macro>
+      `);
+
+      expect(result).toEqual({
+        markdown: "[Confluence 화이트보드](https://example.atlassian.net/wiki/spaces/SAFE/whiteboard/331153513)",
+        warnings: [],
+      });
+    });
+
+    it("keeps whiteboard embeds without a URL as a note", () => {
+      const result = convertConfluenceStorageToMarkdown('<ac:structured-macro ac:name="native-embed:whiteboard" />');
+
+      expect(result).toEqual({ markdown: "> [!note] Confluence 화이트보드", warnings: [] });
+    });
   });
 });

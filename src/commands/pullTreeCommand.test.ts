@@ -327,7 +327,7 @@ describe("runPullTreeCommand", () => {
         title: "Root",
         parentId: null,
         versionNumber: 1,
-        bodyStorageValue: '<ac:structured-macro ac:name="toc" />',
+        bodyStorageValue: '<ac:structured-macro ac:name="chart" />',
         sourceUrl: "https://selta.atlassian.net/wiki/spaces/SPACE/pages/100/Root",
         depth: 0,
         childPosition: 0
@@ -371,7 +371,7 @@ describe("runPullTreeCommand", () => {
     );
     expect(report).toContain("## 변환 문제 상세");
     expect(report).toContain(
-      '- pageId=100 title="Root" severity=warning message="지원하지 않는 Confluence macro가 Markdown 경고로 변환됐습니다: toc"'
+      '- pageId=100 title="Root" severity=warning message="지원하지 않는 Confluence macro가 Markdown 경고로 변환됐습니다: chart"'
     );
     expect(notices).toEqual([
       "Pull 완료: 추가 1개, 갱신 0개, 안전 삭제 0개, 로컬 수정 스킵 0개, 변경 없음 0개, 조회 실패 2개, 변환 경고 1개"
@@ -458,7 +458,7 @@ describe("runPullTreeCommand", () => {
         title: "Root",
         parentId: null,
         versionNumber: 1,
-        bodyStorageValue: '<ac:structured-macro ac:name="status" />',
+        bodyStorageValue: '<ac:structured-macro ac:name="chart" />',
         sourceUrl: "https://selta.atlassian.net/wiki/spaces/SPACE/pages/100/Root",
         depth: 0,
         childPosition: 0
