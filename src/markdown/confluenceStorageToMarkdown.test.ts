@@ -845,4 +845,73 @@ console.log(answer);]]></ac:plain-text-body>
       expect(result).toEqual({ markdown: "> [!note] Confluence 화이트보드", warnings: [] });
     });
   });
+
+  describe("inline formatting", () => {
+    it.each([
+      ["<strong>굵게</strong> <b>굵게2</b>", "**굵게** **굵게2**"],
+      ["<em>기울임</em> <i>기울임2</i>", "*기울임* *기울임2*"],
+      ["<del>취소</del> <s>취소2</s>", "~~취소~~ ~~취소2~~"],
+      ["앞<strong> 굵게 </strong>뒤", "앞 **굵게** 뒤"],
+      ["a<strong> </strong>b<em></em>c", "a bc"],
+      ["<strong>버전</strong><strong>공통</strong>", "**버전공통**"],
+      ["<strong><a href=\"https://example.com\">링크</a></strong>", "**[링크](https://example.com)**"],
+      ["가 <strong><em>둘다</em></strong> 나", "가 **<i>둘다</i>** 나"],
+      ["<em>a</em><strong>b</strong>", "*a*<b>b</b>"],
+      ["<u>밑줄</u> 글자", "밑줄 글자"],
+    ])("converts %s", (paragraphHtml, expectedMarkdown) => {
+      const result = convertConfluenceStorageToMarkdown(`<p>${paragraphHtml}</p>`);
+
+      expect(result).toEqual({ markdown: expectedMarkdown, warnings: [] });
+    });
+
+    it.each([
+      ["고도화 <strong>(9.4 참고)</strong>단", "고도화 <b>(9.4 참고)</b>단"],
+      ["항목<del>(삭제)</del>끝", "항목<s>(삭제)</s>끝"],
+      ["설명<em>(선택)</em>값", "설명<i>(선택)</i>값"],
+      ["5*<em>3</em>", "5*<i>3</i>"],
+    ])("uses HTML tags where Markdown delimiters would not pair: %s", (paragraphHtml, expectedMarkdown) => {
+      const result = convertConfluenceStorageToMarkdown(`<p>${paragraphHtml}</p>`);
+
+      expect(result.markdown).toBe(expectedMarkdown);
+    });
+
+    it("drops bold inside headings and keeps other formatting", () => {
+      const result = convertConfluenceStorageToMarkdown("<h2><strong>제목</strong> <em>부제</em></h2>");
+
+      expect(result.markdown).toBe("## 제목 *부제*");
+    });
+
+    it("drops formatting inside wikilink labels", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<p><ac:link><ri:page ri:content-title="문서" /><ac:link-body><strong>문서</strong></ac:link-body></ac:link> <ac:link><ri:page ri:content-title="문서" /><ac:link-body>다른 <em>이름</em></ac:link-body></ac:link></p>',
+      );
+
+      expect(result.markdown).toBe("[[문서]] [[문서|다른 이름]]");
+    });
+
+    it("keeps formatting inside table cells", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        "<table><tbody><tr><th><strong>열</strong></th></tr><tr><td><del>지운 값</del></td></tr></tbody></table>",
+      );
+
+      expect(result.markdown).toBe("| **열** |\n| --- |\n| ~~지운 값~~ |");
+    });
+
+    it("marks background-colored text as highlight and drops text color", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<p><span style="background-color: rgb(255,213,210);">범위 (고도화)</span> <span style="color: rgb(151,160,175);">회색</span> 가<span style="background-color: #fff0b3;">(고도화)</span>나</p>',
+      );
+
+      expect(result.markdown).toBe("==범위 (고도화)== 회색 가<mark>(고도화)</mark>나");
+    });
+
+    it("highlights background color nested inside a text color span", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<p><span style="color: rgb(151,160,175);"><span style="background-color: rgb(220,223,228);">조회 기능:</span></span> 설명</p>',
+      );
+
+      expect(result.markdown).toBe("==조회 기능:== 설명");
+    });
+  });
 });
+

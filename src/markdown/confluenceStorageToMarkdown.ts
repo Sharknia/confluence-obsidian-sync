@@ -59,6 +59,36 @@ const SELF_CLOSING_TAG_PATTERN =
   /<([a-zA-Z][\w:.-]*)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/>/g;
 // CDATA와 주석 안의 글자는 태그가 아니므로 정규화하지 않는다.
 const CDATA_OR_COMMENT_PATTERN = /(<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->)/;
+// 인라인 서식 종류별 Markdown 구분자와, 구분자가 짝을 이루지 못하는 자리에서 대신 쓰는 HTML 태그다.
+// 렌더 중에는 사용 영역 문자(openMarker·closeMarker)로 자리만 표시하고, 전체 Markdown이 완성된 뒤 앞뒤 글자를 보고 확정한다.
+interface InlineFormat {
+  openMarker: string;
+  closeMarker: string;
+  markdownDelimiter: string;
+  htmlTagName: string;
+}
+
+const INLINE_FORMATS = {
+  strong: { openMarker: "\uE000", closeMarker: "\uE001", markdownDelimiter: "**", htmlTagName: "b" },
+  emphasis: { openMarker: "\uE002", closeMarker: "\uE003", markdownDelimiter: "*", htmlTagName: "i" },
+  strikethrough: { openMarker: "\uE004", closeMarker: "\uE005", markdownDelimiter: "~~", htmlTagName: "s" },
+  highlight: { openMarker: "\uE006", closeMarker: "\uE007", markdownDelimiter: "==", htmlTagName: "mark" },
+} satisfies Record<string, InlineFormat>;
+const INLINE_FORMAT_LIST: readonly InlineFormat[] = Object.values(INLINE_FORMATS);
+const INLINE_FORMAT_MARKER_PATTERN = /[\uE000-\uE007]/gu;
+const INLINE_FORMAT_BY_TAG_NAME: Readonly<Record<string, InlineFormat>> = {
+  strong: INLINE_FORMATS.strong,
+  b: INLINE_FORMATS.strong,
+  em: INLINE_FORMATS.emphasis,
+  i: INLINE_FORMATS.emphasis,
+  del: INLINE_FORMATS.strikethrough,
+  s: INLINE_FORMATS.strikethrough,
+};
+// 배경색이 없다는 뜻의 CSS 값이다.
+const EMPTY_BACKGROUND_COLOR_VALUES = new Set(["transparent", "inherit", "initial", "none", "unset"]);
+// CommonMark 짝 판정에서 구두점으로 보는 문자(유니코드 구두점·기호)와 공백 문자다.
+const PUNCTUATION_CHARACTER_PATTERN = /[\p{P}\p{S}]/u;
+const WHITESPACE_CHARACTER_PATTERN = /[\s\p{Zs}]/u;
 // 블록 자리에 나와도 앞뒤 글자와 한 문단으로 묶어야 하는 인라인 요소다.
 const INLINE_TAG_NAMES = new Set([
   "a",
@@ -94,7 +124,7 @@ export function convertConfluenceStorageToMarkdown(
     return { markdown: "", warnings };
   }
 
-  const markdown = renderBlockChildren(root, warnings, options).trim();
+  const markdown = resolveInlineFormatMarkers(renderBlockChildren(root, warnings, options).trim());
 
   return { markdown, warnings };
 }
@@ -207,7 +237,168 @@ function renderInlineNode(
     return renderInlineCode(getNodeTextContent(node));
   }
 
+  const inlineFormat = findInlineFormat(node, tagName);
+
+  if (inlineFormat !== null) {
+    return wrapWithInlineFormatMarkers(renderInlineChildren(node, warnings, options), inlineFormat);
+  }
+
   return renderInlineChildren(node, warnings, options);
+}
+
+function findInlineFormat(element: Element, tagName: string): InlineFormat | null {
+  if (tagName === "span") {
+    return hasBackgroundColor(element) ? INLINE_FORMATS.highlight : null;
+  }
+
+  const inlineFormat = INLINE_FORMAT_BY_TAG_NAME[tagName];
+
+  if (inlineFormat === undefined) {
+    return null;
+  }
+
+  // 제목은 이미 강조돼 있으므로 제목 안의 굵게는 벗긴다.
+  return inlineFormat === INLINE_FORMATS.strong && hasHeadingAncestor(element) ? null : inlineFormat;
+}
+
+function hasBackgroundColor(element: Element): boolean {
+  const backgroundColorMatch = (element.getAttribute("style") ?? "").match(/background-color\s*:\s*([^;]+)/i);
+  const backgroundColor = backgroundColorMatch?.[1]?.trim().toLowerCase() ?? "";
+  return backgroundColor.length > 0 && !EMPTY_BACKGROUND_COLOR_VALUES.has(backgroundColor);
+}
+
+function hasHeadingAncestor(element: Element): boolean {
+  for (let ancestor = element.parentElement; ancestor !== null; ancestor = ancestor.parentElement) {
+    if (isHeadingTagName(getNormalizedTagName(ancestor))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+// 앞뒤 공백은 표식 밖으로 빼고, 내용이 비면 표식을 붙이지 않는다.
+function wrapWithInlineFormatMarkers(content: string, inlineFormat: InlineFormat): string {
+  const leadingWhitespace = content.match(/^\s*/)?.[0] ?? "";
+  const trailingWhitespace = content.slice(leadingWhitespace.length).match(/\s*$/)?.[0] ?? "";
+  const core = content.slice(leadingWhitespace.length, content.length - trailingWhitespace.length);
+
+  if (core.length === 0) {
+    return content;
+  }
+
+  return `${leadingWhitespace}${inlineFormat.openMarker}${core}${inlineFormat.closeMarker}${trailingWhitespace}`;
+}
+
+function stripInlineFormatMarkers(value: string): string {
+  return value.replace(INLINE_FORMAT_MARKER_PATTERN, "");
+}
+
+// 서식 표식을 Markdown 구분자로 확정한다. 앞뒤 글자 때문에 구분자가 짝을 이루지 못하는 자리는 HTML 태그로 쓴다.
+// 바깥 서식부터 정하므로, 안쪽 서식은 이미 정해진 바깥 구분자와 이어 붙는지 보고 판단한다.
+function resolveInlineFormatMarkers(markdown: string): string {
+  const characters = Array.from(mergeAdjacentInlineFormats(markdown));
+  const resolvedCharacters: (string | null)[] = characters.map((character) =>
+    findInlineFormatByMarker(character) === null ? character : null,
+  );
+  const openMarkerStack: { index: number; inlineFormat: InlineFormat }[] = [];
+  const markerPairs: { openIndex: number; closeIndex: number; inlineFormat: InlineFormat }[] = [];
+
+  characters.forEach((character, index) => {
+    const inlineFormat = findInlineFormatByMarker(character);
+
+    if (inlineFormat === null) {
+      return;
+    }
+
+    if (character === inlineFormat.openMarker) {
+      openMarkerStack.push({ index, inlineFormat });
+      return;
+    }
+
+    const openMarker = openMarkerStack.pop();
+
+    if (openMarker !== undefined && openMarker.inlineFormat === inlineFormat) {
+      markerPairs.push({ openIndex: openMarker.index, closeIndex: index, inlineFormat });
+    }
+  });
+
+  for (const markerPair of markerPairs.sort((left, right) => left.openIndex - right.openIndex)) {
+    const useMarkdownDelimiter = canUseMarkdownDelimiter(characters, resolvedCharacters, markerPair);
+    const { markdownDelimiter, htmlTagName } = markerPair.inlineFormat;
+    resolvedCharacters[markerPair.openIndex] = useMarkdownDelimiter ? markdownDelimiter : `<${htmlTagName}>`;
+    resolvedCharacters[markerPair.closeIndex] = useMarkdownDelimiter ? markdownDelimiter : `</${htmlTagName}>`;
+  }
+
+  // 짝이 없는 표식은 남기지 않는다.
+  return resolvedCharacters.map((character) => character ?? "").join("");
+}
+
+function mergeAdjacentInlineFormats(markdown: string): string {
+  return INLINE_FORMAT_LIST.reduce(
+    (merged, inlineFormat) => merged.split(`${inlineFormat.closeMarker}${inlineFormat.openMarker}`).join(""),
+    markdown,
+  );
+}
+
+function findInlineFormatByMarker(character: string): InlineFormat | null {
+  return INLINE_FORMAT_LIST.find(
+    (inlineFormat) => inlineFormat.openMarker === character || inlineFormat.closeMarker === character,
+  ) ?? null;
+}
+
+// CommonMark 짝 판정: 여는 구분자는 left-flanking, 닫는 구분자는 right-flanking이어야 한다.
+// 같은 문자의 구분자·글자와 맞닿으면 구분자 묶음이 합쳐져 뜻이 바뀌므로 HTML 태그를 쓴다.
+function canUseMarkdownDelimiter(
+  characters: readonly string[],
+  resolvedCharacters: readonly (string | null)[],
+  markerPair: { openIndex: number; closeIndex: number; inlineFormat: InlineFormat },
+): boolean {
+  const delimiterCharacter = markerPair.inlineFormat.markdownDelimiter[0];
+  const describe = (index: number, side: "before" | "after") =>
+    describeNeighborCharacter(characters, resolvedCharacters, index, side);
+  const neighbors = [
+    describe(markerPair.openIndex - 1, "before"),
+    describe(markerPair.openIndex + 1, "after"),
+    describe(markerPair.closeIndex - 1, "before"),
+    describe(markerPair.closeIndex + 1, "after"),
+  ];
+
+  if (neighbors.some((neighbor) => neighbor.character === delimiterCharacter)) {
+    return false;
+  }
+
+  const [beforeOpen, afterOpen, beforeClose, afterClose] = neighbors.map((neighbor) => neighbor.kind);
+  const isLeftFlanking = afterOpen !== "whitespace" && (afterOpen !== "punctuation" || beforeOpen !== "other");
+  const isRightFlanking = beforeClose !== "whitespace" && (beforeClose !== "punctuation" || afterClose !== "other");
+
+  return isLeftFlanking && isRightFlanking;
+}
+
+// 이웃 글자의 종류를 돌려준다. 아직 정하지 않은 서식 표식은 `*`·`<` 어느 쪽이 되든 구두점이다.
+function describeNeighborCharacter(
+  characters: readonly string[],
+  resolvedCharacters: readonly (string | null)[],
+  index: number,
+  side: "before" | "after",
+): { kind: "whitespace" | "punctuation" | "other"; character: string | null } {
+  if (index < 0 || index >= characters.length) {
+    return { kind: "whitespace", character: null };
+  }
+
+  const resolved = resolvedCharacters[index];
+
+  if (resolved === null || resolved === "") {
+    return { kind: "punctuation", character: null };
+  }
+
+  const character = side === "before" ? (Array.from(resolved).at(-1) ?? "") : (Array.from(resolved)[0] ?? "");
+
+  if (WHITESPACE_CHARACTER_PATTERN.test(character)) {
+    return { kind: "whitespace", character };
+  }
+
+  return { kind: PUNCTUATION_CHARACTER_PATTERN.test(character) ? "punctuation" : "other", character };
 }
 
 function renderInlineChildren(
@@ -624,15 +815,7 @@ function renderConfluenceLink(
   const label = (linkBody ? renderInlineChildren(linkBody, warnings, options).trim() : "") || pageTitle || url;
 
   if (pageTitle.length > 0) {
-    const linkTarget = options.resolvePageLinkTarget?.(pageTitle) ?? pageTitle;
-
-    if (!canUseWikiLinkPath(linkTarget)) {
-      return renderVaultPathMarkdownLink(label, `${linkTarget}.md`);
-    }
-
-    const escapedLinkTarget = escapeObsidianWikiLinkPart(linkTarget);
-    const escapedLabel = escapeObsidianWikiLinkPart(label);
-    return label === pageTitle ? `[[${escapedLinkTarget}]]` : `[[${escapedLinkTarget}|${escapedLabel}]]`;
+    return renderConfluencePageLink(pageTitle, stripInlineFormatMarkers(label), options);
   }
 
   if (url.length > 0) {
@@ -640,6 +823,23 @@ function renderConfluenceLink(
   }
 
   return label;
+}
+
+// 위키링크 라벨은 Markdown 서식을 렌더하지 않으므로 서식 표식을 뺀 라벨을 받는다.
+function renderConfluencePageLink(
+  pageTitle: string,
+  label: string,
+  options: ConfluenceStorageToMarkdownOptions,
+): string {
+  const linkTarget = options.resolvePageLinkTarget?.(pageTitle) ?? pageTitle;
+
+  if (!canUseWikiLinkPath(linkTarget)) {
+    return renderVaultPathMarkdownLink(label, `${linkTarget}.md`);
+  }
+
+  const escapedLinkTarget = escapeObsidianWikiLinkPart(linkTarget);
+  const escapedLabel = escapeObsidianWikiLinkPart(label);
+  return label === pageTitle ? `[[${escapedLinkTarget}]]` : `[[${escapedLinkTarget}|${escapedLabel}]]`;
 }
 
 function renderConfluenceImage(imageElement: Element, options: ConfluenceStorageToMarkdownOptions): string {
