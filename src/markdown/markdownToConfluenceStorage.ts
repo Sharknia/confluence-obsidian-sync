@@ -24,6 +24,10 @@ const WIKI_LINK_UNSUPPORTED_MESSAGE =
   "Obsidian wiki link는 MVP Push에서 지원하지 않습니다. 일반 Markdown 링크로 바꾼 뒤 다시 시도하세요.";
 const EMBEDDED_IMAGE_UNSUPPORTED_MESSAGE =
   "첨부파일과 이미지는 MVP Push에서 업로드하지 않습니다. 이미지 링크를 제거한 뒤 다시 시도하세요.";
+const LOCAL_VAULT_LINK_UNSUPPORTED_MESSAGE =
+  "vault 안의 문서·첨부를 가리키는 링크가 있어 Push를 중단합니다. Confluence 링크·첨부 macro 손실을 막기 위해 제거 후 다시 시도하세요.";
+// 이스케이프된 대괄호가 든 링크 텍스트와 <...> 경로까지 포함해 Markdown 링크·이미지를 찾는다.
+const MARKDOWN_LINK_OR_IMAGE_PATTERN = /(!?)\[((?:\\.|[^\\\]])*)\]\(\s*(<[^<>\n]*>|(?:[^\s()]|\([^\s()]*\))+)/gu;
 const ATTACHMENT_NOTE_UNSUPPORTED_MESSAGE =
   "Confluence attachment viewer 메모가 있어 Push를 중단합니다. 첨부파일 매크로 손실을 막기 위해 제거 후 다시 시도하세요.";
 const UNSUPPORTED_MACRO_WARNING_MESSAGE = "변환되지 않은 Confluence macro 경고가 있어 Push를 중단합니다.";
@@ -81,6 +85,12 @@ function findUnsupportedMarkdownPatternMessage(markdown: string): string | null 
     return EMBEDDED_IMAGE_UNSUPPORTED_MESSAGE;
   }
 
+  const localLinkOrImageMessage = findLocalLinkOrImageMessage(markdown);
+
+  if (localLinkOrImageMessage !== null) {
+    return localLinkOrImageMessage;
+  }
+
   if (/\[!note\]\s+Confluence attachment viewer/imu.test(markdown)) {
     return ATTACHMENT_NOTE_UNSUPPORTED_MESSAGE;
   }
@@ -94,6 +104,45 @@ function findUnsupportedMarkdownPatternMessage(markdown: string): string | null 
   }
 
   return null;
+}
+
+function findLocalLinkOrImageMessage(markdown: string): string | null {
+  for (const match of markdown.matchAll(MARKDOWN_LINK_OR_IMAGE_PATTERN)) {
+    if (match[1] === "!") {
+      return EMBEDDED_IMAGE_UNSUPPORTED_MESSAGE;
+    }
+
+    if (isLocalVaultLinkDestination(match[3] ?? "")) {
+      return LOCAL_VAULT_LINK_UNSUPPORTED_MESSAGE;
+    }
+  }
+
+  return null;
+}
+
+// Pull이 만든 문서(.md)·첨부(.assets/) 링크는 Confluence 링크·macro가 아니므로 그대로 올리면 원본이 사라진다.
+function isLocalVaultLinkDestination(rawDestination: string): boolean {
+  const destination = rawDestination.startsWith("<") && rawDestination.endsWith(">")
+    ? rawDestination.slice(1, -1).trim()
+    : rawDestination;
+  // Obsidian과 같은 기준으로 콜론이 없거나 ./, ../로 시작하면 vault 내부 링크로 본다.
+  const isVaultInternal = destination.startsWith("./") || destination.startsWith("../") || !destination.includes(":");
+
+  if (!isVaultInternal) {
+    return false;
+  }
+
+  let decodedDestination = destination;
+
+  try {
+    decodedDestination = decodeURI(destination);
+  } catch {
+    // 잘못된 퍼센트 인코딩은 원문 그대로 검사한다.
+  }
+
+  const vaultPath = (decodedDestination.split("#")[0] ?? "").toLowerCase();
+
+  return vaultPath.endsWith(".md") || vaultPath.includes(".assets/");
 }
 
 function findUnsafeLinkMessage(markdown: string): string | null {

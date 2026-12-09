@@ -93,6 +93,46 @@ describe("convertMarkdownToConfluenceStorage", () => {
     );
   });
 
+  it("blocks Pull-generated exact-path Markdown links to local pages and attachments", () => {
+    const localLinkFailure = {
+      ok: false,
+      message:
+        "vault 안의 문서·첨부를 가리키는 링크가 있어 Push를 중단합니다. Confluence 링크·첨부 macro 손실을 막기 위해 제거 후 다시 시도하세요.",
+    };
+    const localLinks = [
+      "[\\[R2\\] 감사 로그](<confluence/기획/[Safety DB] 상위기획서/[R2] 감사 로그.md>)",
+      "[decision.pdf](<confluence/기획/[Safety DB] 상위기획서.assets/decision.pdf>)",
+      "[Child](confluence/Root/Child%20Page.md)",
+      "[Heading](<confluence/Root/[A] Page.MD#Section>)",
+      "앞 문장 [spec.pdf](confluence/Root/Root.assets/spec.pdf) 뒤 문장",
+    ];
+
+    for (const localLink of localLinks) {
+      expect(convertMarkdownToConfluenceStorage(`${localLink}\n`)).toEqual(localLinkFailure);
+    }
+  });
+
+  it("blocks exact-path image embeds even when the label contains escaped brackets", () => {
+    expect(
+      convertMarkdownToConfluenceStorage(
+        "![\\[v2\\] diagram.png](<confluence/Root/[A] Root.assets/[v2] diagram.png>)\n",
+      ),
+    ).toEqual({
+      ok: false,
+      message: "첨부파일과 이미지는 MVP Push에서 업로드하지 않습니다. 이미지 링크를 제거한 뒤 다시 시도하세요.",
+    });
+  });
+
+  it("keeps pushing external links whose path ends with .md or contains .assets", () => {
+    expect(
+      convertMarkdownToConfluenceStorage("[README](https://example.com/docs/README.md)\n"),
+    ).toEqual({
+      ok: true,
+      storageValue: '<p><a href="https://example.com/docs/README.md">README</a></p>',
+      warnings: [],
+    });
+  });
+
   it("blocks embedded images because attachment round-trip is outside MVP Push", () => {
     expect(convertMarkdownToConfluenceStorage("![Diagram](diagram.png)\n")).toEqual({
       ok: false,
