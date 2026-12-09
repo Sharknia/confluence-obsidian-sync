@@ -145,10 +145,13 @@ export async function runPullCurrentPageCommand({
       error instanceof StorageGuardError ? error.reason : "storage-error", "Pull Current Page 결과를 로컬 파일에 적용할 수 없습니다.", { backupPath, localUpdated: false });
   }
 
+  const conversionWarningSuffix =
+    markdownConversion.warnings.length > 0 ? `, 변환 경고 ${markdownConversion.warnings.length}개` : "";
+
   return finishCommand(showNotice, "success", "pulled",
     backupPath === null
-      ? `Pull Current Page 완료: Confluence version ${remotePageResult.page.versionNumber}, 백업 없음`
-      : `Pull Current Page 완료: Confluence version ${remotePageResult.page.versionNumber}, 백업 생성 ${backupPath}`,
+      ? `Pull Current Page 완료: Confluence version ${remotePageResult.page.versionNumber}, 백업 없음${conversionWarningSuffix}`
+      : `Pull Current Page 완료: Confluence version ${remotePageResult.page.versionNumber}, 백업 생성 ${backupPath}${conversionWarningSuffix}`,
     { backupPath, localUpdated: true, versionNumber: remotePageResult.page.versionNumber }
   );
 }

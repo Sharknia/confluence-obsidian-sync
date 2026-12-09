@@ -176,6 +176,33 @@ describe("runPullCurrentPageCommand", () => {
     );
   });
 
+  it("leaves attachment image notices and reports conversion warnings in the completion notice", async () => {
+    const notices: string[] = [];
+    const storage = createStorage({ "confluence/Root/Root.md": createLocalMarkdown("Hello\n") });
+    const fetchPage: PullCurrentPageFetcher = () =>
+      Promise.resolve({
+        ok: true,
+        page: {
+          pageId: "100",
+          title: "Root",
+          parentId: null,
+          versionNumber: 4,
+          bodyStorageValue: '<ac:image><ri:attachment ri:filename="diagram.png" /></ac:image>'
+        }
+      });
+
+    await runPullCurrentPageCommand({
+      settings: createSettings(),
+      storage,
+      getActiveMarkdownFile: () => ({ path: "confluence/Root/Root.md" }),
+      fetchPage,
+      showNotice: (message) => notices.push(message)
+    });
+
+    expect(storage.files.get("confluence/Root/Root.md")).toContain("> [!note] Confluence attachment image: diagram.png");
+    expect(notices).toEqual(["Pull Current Page 완료: Confluence version 4, 백업 없음, 변환 경고 1개"]);
+  });
+
   it("creates detached backup before overwrite when local body changed", async () => {
     const notices: string[] = [];
     const storage = createStorage({

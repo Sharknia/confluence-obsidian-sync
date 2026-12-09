@@ -30,6 +30,9 @@ const TEXT_NODE = 3;
 const COMMENT_NODE = 8;
 const DEFAULT_EXPAND_TITLE = "Click here to expand...";
 const WHITEBOARD_LINK_LABEL = "Confluence 화이트보드";
+// storage에는 사용자 account-id만 있어 이름을 알 수 없는 멘션 자리에 쓴다.
+const USER_MENTION_PLACEHOLDER = "사용자";
+const ATTACHMENT_IMAGE_NOTICE_PREFIX = "Confluence attachment image:";
 const SYNC_BLOCK_NOTICE_PREFIX = "> [!info] Confluence 동기화 블록: 내용은";
 // 참조형 동기화 블록의 resource-id는 `confluence-page/<원본 pageId>/<블록 id>` 형식이다.
 const SYNC_BLOCK_SOURCE_PAGE_ID_PATTERN = /^confluence-page\/(\d+)\//u;
@@ -190,7 +193,7 @@ function renderBlockNode(
   }
 
   if (tagName === "ac:image") {
-    return renderConfluenceImage(node, options);
+    return renderConfluenceImage(node, warnings, options, "block");
   }
 
   if (tagName === "ac:structured-macro") {
@@ -298,7 +301,15 @@ function renderInlineNode(
   }
 
   if (tagName === "ac:image") {
-    return renderConfluenceImage(node, options);
+    return renderConfluenceImage(node, warnings, options, "inline");
+  }
+
+  if (tagName === "time") {
+    return (node.getAttribute("datetime") ?? "").trim();
+  }
+
+  if (tagName === "ac:emoticon") {
+    return renderEmoticon(node);
   }
 
   if (tagName === "br") {
@@ -316,6 +327,15 @@ function renderInlineNode(
   }
 
   return renderInlineChildren(node, warnings, options);
+}
+
+// 이모지 대체 문자 → 짧은 이름 → macro 이름 순으로 남긴다.
+function renderEmoticon(emoticonElement: Element): string {
+  const fallback = (emoticonElement.getAttribute("ac:emoji-fallback") ?? "").trim();
+  const shortName = (emoticonElement.getAttribute("ac:emoji-shortname") ?? "").trim();
+  const name = (emoticonElement.getAttribute("ac:name") ?? "").trim();
+
+  return fallback || shortName || (name.length === 0 ? "" : `:${name}:`);
 }
 
 function findInlineFormat(element: Element, tagName: string): InlineFormat | null {
@@ -734,12 +754,17 @@ function renderViewFileMacro(
   const attachmentLinkTarget = options.resolveAttachmentLinkTarget?.(attachmentFileName)?.trim() ?? "";
 
   if (attachmentLinkTarget.length > 0) {
-    return canUseWikiLinkPath(attachmentLinkTarget)
-      ? `[[${escapeObsidianWikiLinkPart(attachmentLinkTarget)}|${escapeObsidianWikiLinkPart(attachmentFileName)}]]`
-      : renderVaultPathMarkdownLink(attachmentFileName, attachmentLinkTarget);
+    return renderVaultFileLink(attachmentLinkTarget, attachmentFileName);
   }
 
   return `> [!note] Confluence attachment viewer: ${attachmentFileName}`;
+}
+
+// vault 안 파일 링크. 경로에 위키링크로 쓸 수 없는 문자가 있으면 정확한 경로의 Markdown 링크로 쓴다.
+function renderVaultFileLink(vaultPath: string, label: string): string {
+  return canUseWikiLinkPath(vaultPath)
+    ? `[[${escapeObsidianWikiLinkPart(vaultPath)}|${escapeObsidianWikiLinkPart(stripInlineFormatMarkers(label))}]]`
+    : renderVaultPathMarkdownLink(label, vaultPath);
 }
 
 function canUseWikiLinkPath(vaultPath: string): boolean {
@@ -966,9 +991,21 @@ function renderConfluenceLink(
     ?? findFirstDescendantElementByTagName(linkElement, "ac:plain-text-link-body");
   const linkedPage = findFirstChildElementByTagName(linkElement, "ri:page");
   const linkedUrl = findFirstChildElementByTagName(linkElement, "ri:url");
+  const linkedUser = findFirstChildElementByTagName(linkElement, "ri:user");
+  const linkedAttachment = findFirstChildElementByTagName(linkElement, "ri:attachment");
   const pageTitle = (linkedPage?.getAttribute("ri:content-title") ?? "").trim();
   const url = (linkedUrl?.getAttribute("ri:value") ?? "").trim();
-  const label = (linkBody ? renderInlineChildren(linkBody, warnings, options).trim() : "") || pageTitle || url;
+  const bodyLabel = linkBody ? renderInlineChildren(linkBody, warnings, options).trim() : "";
+  const label = bodyLabel || pageTitle || url;
+
+  if (linkedUser !== null) {
+    const mentionName = stripInlineFormatMarkers(bodyLabel).replace(/^@/u, "") || USER_MENTION_PLACEHOLDER;
+    return `@${mentionName}`;
+  }
+
+  if (linkedAttachment !== null) {
+    return renderAttachmentLink(linkedAttachment, bodyLabel, options);
+  }
 
   if (pageTitle.length > 0) {
     return renderConfluencePageLink(pageTitle, stripInlineFormatMarkers(label), options);
@@ -998,8 +1035,30 @@ function renderConfluencePageLink(
   return label === pageTitle ? `[[${escapedLinkTarget}]]` : `[[${escapedLinkTarget}|${escapedLabel}]]`;
 }
 
-function renderConfluenceImage(imageElement: Element, options: ConfluenceStorageToMarkdownOptions): string {
-  const attachmentImageEmbed = renderAttachmentImageEmbed(imageElement, options);
+// 첨부 링크는 받은 첨부 파일로 연결하고, 연결할 파일이 없으면 라벨(없으면 파일명)만 남긴다.
+function renderAttachmentLink(
+  attachmentElement: Element,
+  bodyLabel: string,
+  options: ConfluenceStorageToMarkdownOptions,
+): string {
+  const attachmentFileName = (attachmentElement.getAttribute("ri:filename") ?? "").trim();
+  const label = bodyLabel || attachmentFileName;
+  // 다른 페이지의 첨부를 가리키는 링크는 현재 페이지 첨부와 이름이 같아도 연결하지 않는다.
+  const isCurrentPageAttachment = getElementChildren(attachmentElement).length === 0;
+  const attachmentLinkTarget = isCurrentPageAttachment && attachmentFileName.length > 0
+    ? options.resolveAttachmentLinkTarget?.(attachmentFileName)?.trim() ?? ""
+    : "";
+
+  return attachmentLinkTarget.length === 0 ? label : renderVaultFileLink(attachmentLinkTarget, label);
+}
+
+function renderConfluenceImage(
+  imageElement: Element,
+  warnings: ConfluenceStorageToMarkdownWarning[],
+  options: ConfluenceStorageToMarkdownOptions,
+  placement: "block" | "inline",
+): string {
+  const attachmentImageEmbed = renderAttachmentImageEmbed(imageElement, warnings, options, placement);
 
   if (attachmentImageEmbed !== null) {
     return attachmentImageEmbed;
@@ -1013,12 +1072,15 @@ function renderConfluenceImage(imageElement: Element, options: ConfluenceStorage
     return "";
   }
 
-  return renderMarkdownImage("image", imageUrl);
+  const altText = normalizeLinkLabel(imageElement.getAttribute("ac:alt") ?? "");
+  return renderMarkdownImage(altText.length === 0 ? "image" : altText, imageUrl);
 }
 
 function renderAttachmentImageEmbed(
   imageElement: Element,
+  warnings: ConfluenceStorageToMarkdownWarning[],
   options: ConfluenceStorageToMarkdownOptions,
+  placement: "block" | "inline",
 ): string | null {
   const attachmentElement = findFirstChildElementByTagName(imageElement, "ri:attachment");
 
@@ -1033,7 +1095,14 @@ function renderAttachmentImageEmbed(
     return null;
   }
 
-  const attachmentLinkTarget = options.resolveAttachmentLinkTarget?.(attachmentFileName)?.trim() ?? "";
+  if (options.resolveAttachmentLinkTarget === undefined) {
+    // 첨부를 받지 않는 Pull(Pull Current Page)은 이미지 자리를 비우지 않고 안내를 남긴다.
+    warnings.push({ type: "unsupported-content", name: "attachment-image" });
+    const notice = `${ATTACHMENT_IMAGE_NOTICE_PREFIX} ${attachmentFileName}`;
+    return placement === "block" ? `> [!note] ${notice}` : `(${notice})`;
+  }
+
+  const attachmentLinkTarget = options.resolveAttachmentLinkTarget(attachmentFileName)?.trim() ?? "";
 
   if (attachmentLinkTarget.length === 0) {
     return null;

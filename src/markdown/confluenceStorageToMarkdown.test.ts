@@ -1037,5 +1037,69 @@ console.log(answer);]]></ac:plain-text-body>
       });
     });
   });
+
+  describe("mentions, dates, emoticons, images and attachment links", () => {
+    it("keeps user mentions as placeholders or their link body", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<p>담당: <ac:link><ri:user ri:account-id="712020:abc" /></ac:link>, <ac:link><ri:user ri:account-id="712020:def" /><ac:link-body>홍길동</ac:link-body></ac:link></p>',
+      );
+
+      expect(result).toEqual({ markdown: "담당: @사용자, @홍길동", warnings: [] });
+    });
+
+    it("keeps time values", () => {
+      expect(convertConfluenceStorageToMarkdown('<p>마감 <time datetime="2026-12-04" /> 까지</p>').markdown).toBe(
+        "마감 2026-12-04 까지",
+      );
+    });
+
+    it("keeps emoticon fallbacks", () => {
+      const result = convertConfluenceStorageToMarkdown([
+        '<p><ac:emoticon ac:name="blue-star" ac:emoji-shortname=":star:" ac:emoji-fallback="⭐" /> 중요</p>',
+        '<p><ac:emoticon ac:name="blue-star" ac:emoji-shortname=":star:" /> 짧은 이름</p>',
+        '<p><ac:emoticon ac:name="tick" /> 이름만</p>',
+      ].join(""));
+
+      expect(result.markdown).toBe("⭐ 중요\n\n:star: 짧은 이름\n\n:tick: 이름만");
+    });
+
+    it("uses image alt text as the image label", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<ac:image ac:alt="icon" ac:src="https://example.com/i.png"><ri:url ri:value="https://example.com/i.png" /></ac:image>',
+      );
+
+      expect(result.markdown).toBe("![icon](https://example.com/i.png)");
+    });
+
+    it("links attachment links to downloaded attachments", () => {
+      const storage = [
+        '<p><ac:link><ri:attachment ri:filename="proto.html" /><ac:plain-text-link-body><![CDATA[계약 종료 프로토타입]]></ac:plain-text-link-body></ac:link></p>',
+        '<p><ac:link><ri:attachment ri:filename="[v2] spec.pdf" /></ac:link></p>',
+      ].join("");
+
+      expect(convertConfluenceStorageToMarkdown(storage, {
+        resolveAttachmentLinkTarget: (fileName) => `confluence/Root/Root.assets/${fileName}`,
+      }).markdown).toBe([
+        "[[confluence/Root/Root.assets/proto.html|계약 종료 프로토타입]]",
+        "",
+        "[\\[v2\\] spec.pdf](<confluence/Root/Root.assets/[v2] spec.pdf>)",
+      ].join("\n"));
+      expect(convertConfluenceStorageToMarkdown(storage).markdown).toBe("계약 종료 프로토타입\n\n[v2] spec.pdf");
+    });
+
+    it("leaves a notice and a warning for attachment images when no attachment resolver is given", () => {
+      const result = convertConfluenceStorageToMarkdown(
+        '<ac:image><ri:attachment ri:filename="diagram.png" /></ac:image><p>앞 <ac:image><ri:attachment ri:filename="icon.svg" /></ac:image> 뒤</p>',
+      );
+
+      expect(result).toEqual({
+        markdown: "> [!note] Confluence attachment image: diagram.png\n\n앞 (Confluence attachment image: icon.svg) 뒤",
+        warnings: [
+          { type: "unsupported-content", name: "attachment-image" },
+          { type: "unsupported-content", name: "attachment-image" },
+        ],
+      });
+    });
+  });
 });
 
