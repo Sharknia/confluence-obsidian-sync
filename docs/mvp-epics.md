@@ -4,7 +4,7 @@
 
 이 문서는 Confluence Obsidian Sync MVP 완성까지 필요한 에픽을 정의한다.
 
-MVP의 우선순위는 실제 Confluence Cloud 루트 페이지와 하위 트리를 Obsidian vault 안의 로컬 Markdown 작업 사본으로 내려받고, 현재 Markdown 문서 1개를 다시 기존 Confluence 페이지에 안전하게 업로드하는 것이다.
+MVP의 우선순위는 실제 Confluence Cloud 루트 페이지와 하위 트리를 Obsidian vault 안의 로컬 Markdown 작업 사본으로 내려받는 것이다. Confluence 본문은 수정하지 않는다.
 
 ## 우선순위 기준
 
@@ -180,7 +180,7 @@ Obsidian 안에서 사용자가 현재 Confluence 프로젝트 상태와 동기�
 - Pull Tree 버튼을 제공한다.
 - Force Pull Tree 버튼을 제공하고, 승인 시 로컬 수정 파일을 원격 본문으로 덮어쓴다.
 - Force Pull Tree 취소 시 변경된 로컬 파일 목록 리포트를 연다.
-- Push Current Page 버튼을 제공한다.
+- Pull Current Page 버튼을 제공한다.
 - 최근 오류를 표시한다.
 - 최근 Pull 리포트를 열 수 있는 버튼을 제공한다.
 - 복잡한 diff UI는 제외한다.
@@ -189,26 +189,7 @@ Obsidian 안에서 사용자가 현재 Confluence 프로젝트 상태와 동기�
 
 - [Sync Panel MVP Implementation Plan](superpowers/plans/2026-04-27-sync-panel-mvp.md)
 
-## Epic 8. 현재 Markdown 문서 Push
-
-### 목표
-
-현재 열려 있는 Markdown 파일 1개를 기존 Confluence 페이지에 업로드한다.
-
-### 완료 기준
-
-- frontmatter에서 pageId와 version을 읽는다.
-- 원격 최신 version을 조회한다.
-- version이 일치하지 않으면 업로드를 차단한다.
-- Markdown을 Confluence가 받을 수 있는 형식으로 변환한다.
-- 기존 페이지 본문을 갱신한다.
-- 성공 시 로컬 frontmatter의 version을 갱신한다.
-
-### 구현 계획
-
-- [Current Page Push Implementation Plan](superpowers/plans/2026-04-29-current-page-push.md)
-
-## Epic 8 확장. 현재 Markdown 문서 Pull
+## Epic 8. 현재 Markdown 문서 Pull
 
 ### 목표
 
@@ -244,7 +225,6 @@ Obsidian 안에서 사용자가 현재 Confluence 프로젝트 상태와 동기�
 - 권한 없는 페이지를 안내한다.
 - rate limit 또는 API 실패를 안내한다.
 - 변환 실패 페이지 목록을 제공한다.
-- Push 충돌을 차단한다.
 - 위험한 작업 전 명시적 확인을 거친다.
 
 ### 구현 계획
@@ -287,7 +267,7 @@ Obsidian 안에서 사용자가 현재 Confluence 프로젝트 상태와 동기�
 - API token 발급 가이드를 제공한다.
 - 첫 프로젝트 생성 가이드를 제공한다.
 - Pull Tree 사용법을 제공한다.
-- Push Current Page 사용법을 제공한다.
+- Pull Current Page 사용법을 제공한다.
 - 알려진 변환 한계를 문서화한다.
 - 문제 발생 시 확인할 체크리스트를 제공한다.
 
@@ -332,7 +312,7 @@ Epic 6을 완료한다.
 
 Epic 7과 Epic 8을 완료한다.
 
-사용자는 Sync Panel에서 Pull 상태를 확인하고, 현재 Markdown 문서 1개를 기존 Confluence 페이지에 업로드할 수 있다.
+사용자는 Sync Panel에서 Pull 상태를 확인하고, 현재 Markdown 문서 1개를 원격 최신 본문으로 갱신할 수 있다.
 
 ### Milestone 4. Public GitHub 배포 가능 MVP
 

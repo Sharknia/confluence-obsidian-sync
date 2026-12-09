@@ -14,8 +14,6 @@ import { createNodeRequestTransport } from "../confluence/nodeRequestTransport";
 import { writeMarkdownPages } from "../projects/projectStorage";
 import type { CommandResult } from "../commands/commandResult";
 import type { CurrentConfluenceProjectSettings } from "../settings/defaultSettings";
-import { runPushCurrentPageCommand } from "../commands/pushCurrentPageCommand";
-import { createPageMarkdownContent } from "../projects/pageMarkdown";
 
 const execute = promisify(execFile);
 const cwd = resolve(import.meta.dirname, "../..");
@@ -75,29 +73,14 @@ const binaryAttachmentBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0
 
 async function fixture() {
   const vault = await mkdtemp(join(tmpdir(), "confluence-cli-"));
-  const state = { version: 1, body: "<p>Original</p>", putCount: 0, requestCount: 0,
-    failChild: false, attachment: false, folder: false, pagination: false, paginationRequests: 0,
-    mode: "normal" as "normal" | "lost" | "unreadable" };
+  const state = { version: 1, body: "<p>Original</p>", requestCount: 0,
+    failChild: false, attachment: false, folder: false, pagination: false, paginationRequests: 0 };
   const server = createServer((request, response) => {
     state.requestCount += 1;
     const url = new URL(request.url ?? "/", "http://localhost");
     const json = (value: unknown, status = 200) => {
       response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(value));
     };
-    if (request.method === "PUT") {
-      state.putCount += 1;
-      let body = "";
-      request.on("data", (chunk: Buffer) => { body += chunk.toString(); });
-      request.on("end", () => {
-        const update = JSON.parse(body) as { version: { number: number }; body: { value: string } };
-        if (update.version.number !== state.version + 1) { json({}, 409); return; }
-        state.version = update.version.number; state.body = update.body.value;
-        if (state.mode === "lost") { request.socket.destroy(); return; }
-        if (state.mode === "unreadable") { response.writeHead(200, { "content-type": "application/json" }); response.end("bad json"); return; }
-        json({ id: "100", title: "Root", version: { number: state.version } });
-      });
-      return;
-    }
     if (url.pathname.endsWith("/user/current")) { json({ accountId: "account", displayName: "test@example.com" }); return; }
     if (url.pathname.endsWith("/attachments")) {
       json({ results: state.attachment && url.pathname.includes("/100/") ? [{ id: "att", status: "current", title: "prototype.html", pageId: "100",
@@ -121,7 +104,6 @@ async function fixture() {
     }
     if (url.pathname.includes("/pages/200") && state.failChild) { json({}, 503); return; }
     const id = url.pathname.split("/").at(-1);
-    if (id === "100" && state.mode === "unreadable" && state.putCount) { json({}, 503); return; }
     json({ id, title: id === "100" ? "Root" : "Child", spaceId: "S", parentId: id === "200" ? "100" : state.folder ? "300" : null,
       version: { number: state.version }, body: { storage: { value: state.body } } });
   });
@@ -162,7 +144,7 @@ async function fixture() {
 }
 
 describe("standalone CLI", () => {
-  it("runs both documented entrypoints and the complete pull/edit/push/backup flow without Obsidian", async () => {
+  it("runs both documented entrypoints and the complete pull/edit/backup flow without Obsidian", async () => {
     await scenario(async ({ vault, run, init, state }) => {
       expect((await run(["check"], true)).code).toBe(0);
       const project = await init();
@@ -171,14 +153,7 @@ describe("standalone CLI", () => {
       expect(state.paginationRequests).toBe(2);
       const file = `${project}/Root.md`;
       const original = await readFile(join(vault, file), "utf8");
-      await writeFile(join(vault, file), `${original}\nDraft\n`);
-      expect((await run(["push-page", "--project", project, "--file", file])).result.reason).toBe("confirmation-required");
-      expect(state.putCount).toBe(0);
-      expect((await run(["push-page", "--project", project, "--file", file, "--yes"])).result.remoteState).toBe("applied");
-      expect(state.putCount).toBe(1);
-      expect((await readFile(join(vault, file), "utf8"))).toContain("confluenceVersion: 2");
-      const current = await readFile(join(vault, file), "utf8");
-      await writeFile(join(vault, file), `${current}\nLocal edits\n`);
+      await writeFile(join(vault, file), `${original}\nLocal edits\n`);
       expect((await run(["pull-page", "--project", project, "--file", file])).code).toBe(2);
       const pulled = await run(["pull-page", "--project", project, "--file", file, "--yes"]);
       expect(pulled.code).toBe(0);
@@ -212,7 +187,7 @@ describe("standalone CLI", () => {
       const before = state.requestCount;
       for (const value of [original.replace(base, "https://other.atlassian.net"), original.replace("pageId=100", "pageId=999"), original.replace(/^confluenceSourceUrl:.*\n/mu, "")]) {
         await writeFile(join(vault, file), value);
-        const result = await run(["push-page", "--project", project, "--file", file, "--yes"]);
+        const result = await run(["pull-page", "--project", project, "--file", file, "--yes"]);
         expect(result.code).toBe(2);
         expect(result.result.reason).toBe("source-not-verified");
       }
@@ -237,21 +212,6 @@ describe("standalone CLI", () => {
       expect(result.code).toBe(3);
       expect(result.result.counts?.safeDeleted).toBe(0);
       expect(await readFile(join(vault, child!), "utf8")).toContain("Original");
-    });
-  });
-
-  it.each(["lost", "unreadable"] as const)("preserves the remote outcome on %s PUT response", async (mode) => {
-    await scenario(async ({ vault, run, init, state }) => {
-      const project = await init();
-      await run(["pull-tree", "--project", project]);
-      const file = `${project}/Root.md`;
-      await writeFile(join(vault, file), `${await readFile(join(vault, file), "utf8")}\nDraft\n`);
-      state.mode = mode;
-      const result = await run(["push-page", "--project", project, "--file", file, "--yes"]);
-      expect(result.code).toBe(3);
-      expect(result.result.remoteState).toBe(mode === "lost" ? "unknown" : "applied");
-      expect(state.putCount).toBe(1);
-      expect(await readFile(join(vault, file), "utf8")).toContain("confluenceVersion: 1");
     });
   });
 
@@ -303,29 +263,6 @@ describe("standalone CLI", () => {
       const before = state.requestCount;
       expect((await run(["pull-tree"])).result.reason).toBe("invalid-config");
       expect(state.requestCount).toBe(before);
-    });
-  });
-
-  it("blocks PUT if the local file changes during the version check", async () => {
-    await scenario(async ({ vault }) => {
-      const storage = createNodeVaultStorage(vault);
-      const original = createPageMarkdownContent({ pageId: "100", title: "Root", versionNumber: 1,
-        sourceUrl: "https://example.atlassian.net/wiki/pages/viewpage.action?pageId=100", parentId: null, bodyMarkdown: "Original\n" });
-      await writeFile(join(vault, "file.md"), `${original}\nDraft\n`);
-      let puts = 0;
-      const result = await runPushCurrentPageCommand({
-        settings: { confluenceBaseUrl: "https://example.atlassian.net", userEmail: "user", apiToken: "token", defaultRootContentUrl: "",
-          defaultProjectFolder: "confluence", safeDeleteFolder: "trash", graphifyExecutablePath: "", graphifyTimeoutSeconds: 600, currentProject: null },
-        storage, getActiveMarkdownFile: () => ({ path: "file.md" }), showNotice: () => undefined, confirmPush: () => true,
-        fetchPage: async () => {
-          await writeFile(join(vault, "file.md"), `${original}\nHuman edits\n`);
-          return { ok: true, page: { pageId: "100", title: "Root", versionNumber: 1 } };
-        },
-        updatePage: () => { puts += 1; return Promise.resolve({ ok: true, page: { pageId: "100", title: "Root", versionNumber: 2 } }); }
-      });
-      expect(result).toMatchObject({ status: "blocked", reason: "local-changed", remoteState: "not-applied" });
-      expect(puts).toBe(0);
-      expect(await readFile(join(vault, "file.md"), "utf8")).toContain("Human edits");
     });
   });
 
