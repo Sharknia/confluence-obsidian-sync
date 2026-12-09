@@ -22,6 +22,8 @@ const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 const COMMENT_NODE = 8;
 const DEFAULT_EXPAND_TITLE = "Click here to expand...";
+// Obsidian 위키링크에서 경로로 쓸 수 없는 문자다. 경로에 있으면 정확한 경로의 Markdown 링크로 렌더한다.
+const WIKI_LINK_UNSAFE_PATH_CHARACTERS = /[[\]#^|]/u;
 
 export function convertConfluenceStorageToMarkdown(
   storageValue: string,
@@ -73,7 +75,7 @@ function renderBlockNode(
   }
 
   if (tagName === "ac:image") {
-    return renderConfluenceImage(node);
+    return renderConfluenceImage(node, options);
   }
 
   if (tagName === "ac:structured-macro") {
@@ -121,7 +123,7 @@ function renderInlineNode(
   }
 
   if (tagName === "ac:image") {
-    return renderConfluenceImage(node);
+    return renderConfluenceImage(node, options);
   }
 
   if (tagName === "br") {
@@ -294,10 +296,42 @@ function renderViewFileMacro(
   const attachmentLinkTarget = options.resolveAttachmentLinkTarget?.(attachmentFileName)?.trim() ?? "";
 
   if (attachmentLinkTarget.length > 0) {
-    return `[[${escapeObsidianWikiLinkPart(attachmentLinkTarget)}|${escapeObsidianWikiLinkPart(attachmentFileName)}]]`;
+    return canUseWikiLinkPath(attachmentLinkTarget)
+      ? `[[${escapeObsidianWikiLinkPart(attachmentLinkTarget)}|${escapeObsidianWikiLinkPart(attachmentFileName)}]]`
+      : renderVaultPathMarkdownLink(attachmentFileName, attachmentLinkTarget);
   }
 
   return `> [!note] Confluence attachment viewer: ${attachmentFileName}`;
+}
+
+function canUseWikiLinkPath(vaultPath: string): boolean {
+  return !WIKI_LINK_UNSAFE_PATH_CHARACTERS.test(vaultPath);
+}
+
+function renderVaultPathMarkdownLink(label: string, vaultPath: string): string {
+  return `[${escapeMarkdownLinkLabel(normalizeLinkLabel(label))}](${encodeVaultPathLinkDestination(vaultPath)})`;
+}
+
+function renderVaultPathMarkdownImage(label: string, vaultPath: string): string {
+  return `!${renderVaultPathMarkdownLink(label, vaultPath)}`;
+}
+
+function normalizeLinkLabel(label: string): string {
+  return label.replace(/[\r\n]+/g, " ").trim();
+}
+
+// Obsidian은 <...> 안의 경로를 그대로 꺼낸 뒤 decodeURI로 풀어 vault 경로를 찾는다.
+// 그래서 공백·대괄호는 그대로 두고, <...> 안에 둘 수 없는 문자와 %만 퍼센트 인코딩한다.
+function encodeVaultPathLinkDestination(vaultPath: string): string {
+  const encodedPath = vaultPath
+    .replace(/%/g, "%25")
+    .replace(/</g, "%3C")
+    .replace(/>/g, "%3E")
+    .replace(/\\/g, "%5C")
+    .replace(/\r/g, "%0D")
+    .replace(/\n/g, "%0A");
+
+  return `<${encodedPath}>`;
 }
 
 function escapeObsidianWikiLinkPart(value: string): string {
@@ -431,6 +465,11 @@ function renderConfluenceLink(
 
   if (pageTitle.length > 0) {
     const linkTarget = options.resolvePageLinkTarget?.(pageTitle) ?? pageTitle;
+
+    if (!canUseWikiLinkPath(linkTarget)) {
+      return renderVaultPathMarkdownLink(label, `${linkTarget}.md`);
+    }
+
     const escapedLinkTarget = escapeObsidianWikiLinkPart(linkTarget);
     const escapedLabel = escapeObsidianWikiLinkPart(label);
     return label === pageTitle ? `[[${escapedLinkTarget}]]` : `[[${escapedLinkTarget}|${escapedLabel}]]`;
@@ -443,7 +482,13 @@ function renderConfluenceLink(
   return label;
 }
 
-function renderConfluenceImage(imageElement: Element): string {
+function renderConfluenceImage(imageElement: Element, options: ConfluenceStorageToMarkdownOptions): string {
+  const attachmentImageEmbed = renderAttachmentImageEmbed(imageElement, options);
+
+  if (attachmentImageEmbed !== null) {
+    return attachmentImageEmbed;
+  }
+
   const imageUrl =
     (imageElement.getAttribute("ac:src") ?? "").trim() ||
     (findFirstDescendantElementByTagName(imageElement, "ri:url")?.getAttribute("ri:value") ?? "").trim();
@@ -453,6 +498,34 @@ function renderConfluenceImage(imageElement: Element): string {
   }
 
   return renderMarkdownImage("image", imageUrl);
+}
+
+function renderAttachmentImageEmbed(
+  imageElement: Element,
+  options: ConfluenceStorageToMarkdownOptions,
+): string | null {
+  const attachmentElement = findFirstChildElementByTagName(imageElement, "ri:attachment");
+
+  // 다른 페이지의 첨부를 가리키는 이미지는 현재 페이지 첨부와 이름이 같아도 연결하지 않는다.
+  if (attachmentElement === null || getElementChildren(attachmentElement).length > 0) {
+    return null;
+  }
+
+  const attachmentFileName = (attachmentElement.getAttribute("ri:filename") ?? "").trim();
+
+  if (attachmentFileName.length === 0) {
+    return null;
+  }
+
+  const attachmentLinkTarget = options.resolveAttachmentLinkTarget?.(attachmentFileName)?.trim() ?? "";
+
+  if (attachmentLinkTarget.length === 0) {
+    return null;
+  }
+
+  return canUseWikiLinkPath(attachmentLinkTarget)
+    ? `![[${escapeObsidianWikiLinkPart(attachmentLinkTarget)}]]`
+    : renderVaultPathMarkdownImage(attachmentFileName, attachmentLinkTarget);
 }
 
 function findMacroParameterValue(macroElement: Element, parameterName: string): string {

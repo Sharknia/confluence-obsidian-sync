@@ -15,7 +15,7 @@ const bundle = await esbuild.build({
     import { join } from "node:path";
     import { createNodeRequestTransport } from "./src/confluence/nodeRequestTransport";
     import { fetchConfluenceRootContentTree, fetchConfluencePageTree } from "./src/confluence/pageTree";
-    import { fetchConfluencePageHtmlAttachments, downloadConfluenceHtmlAttachment } from "./src/confluence/attachments";
+    import { fetchConfluencePageAttachments, downloadConfluenceAttachment } from "./src/confluence/attachments";
     import { loadConfluenceSyncSettings } from "./src/settings/defaultSettings";
     export async function smoke(vault) {
       const settings = await loadConfluenceSyncSettings(async () => JSON.parse(await readFile(join(vault, ".obsidian/plugins/confluence-obsidian-sync/data.json"), "utf8")));
@@ -35,19 +35,21 @@ const bundle = await esbuild.build({
       const parentIds = new Set(pages.map((page) => page.parentId));
       const leaf = pages.find((page) => !parentIds.has(page.pageId));
       const pageTree = leaf ? await fetchConfluencePageTree(settings, leaf.pageId, transport) : null;
-      let attachmentCount = 0, attachmentFailures = 0, downloadedCount = 0;
+      let attachmentCount = 0, attachmentFailures = 0, downloadedCount = 0, oversizedCount = 0;
       for (const page of pages) {
-        const listed = await fetchConfluencePageHtmlAttachments(settings, page.pageId, page.title, transport);
+        const listed = await fetchConfluencePageAttachments(settings, page.pageId, page.title, transport);
         attachmentCount += listed.attachments.length;
-        attachmentFailures += listed.issues.length;
+        // 크기 상한으로 받지 않은 첨부는 정상 정책이므로 실패와 나눠 센다.
+        oversizedCount += listed.issues.filter((issue) => issue.reason === "file-too-large").length;
+        attachmentFailures += listed.issues.filter((issue) => issue.reason !== "file-too-large").length;
         for (const attachment of listed.attachments) {
-          const downloaded = await downloadConfluenceHtmlAttachment(settings, attachment, transport);
+          const downloaded = await downloadConfluenceAttachment(settings, attachment, transport);
           if (downloaded.ok) downloadedCount += 1; else attachmentFailures += 1;
         }
       }
       return { rootType: project.rootContentType, treeOk: tree.ok, pageCount: pages.length,
         fetchFailures: tree.ok ? tree.errors.length : 1, pageRootOk: pageTree?.ok ?? false,
-        pageRootCount: pageTree?.ok ? pageTree.pages.length : 0, attachmentCount, downloadedCount, attachmentFailures,
+        pageRootCount: pageTree?.ok ? pageTree.pages.length : 0, attachmentCount, downloadedCount, oversizedCount, attachmentFailures,
         httpStatusCounts: statuses };
     }
   ` },

@@ -30,7 +30,8 @@ function createStorage(content: string): StorageMock {
     mkdir: () => Promise.resolve(),
     read: () => Promise.resolve(content),
     write: (path, data) => {
-      writes.push({ path, data });
+      // 이 명령은 Markdown 텍스트만 쓰므로 가짜 저장소도 문자열로 보관한다.
+      writes.push({ path, data: typeof data === "string" ? data : new TextDecoder().decode(data) });
       return Promise.resolve();
     },
     list: () => Promise.resolve({ files: [], folders: [] }),

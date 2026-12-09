@@ -72,7 +72,7 @@ describe("buildPageMarkdownFiles", () => {
       `,
     });
     const root: ConfluencePageTreeNode = { ...rootPage, children: [] };
-    const plannedHtmlAttachmentFile = {
+    const plannedAttachmentFile = {
       attachmentFileId: "att-html::0",
       pageId: "100",
       pageTitle: "Home Navigation 기획",
@@ -82,7 +82,7 @@ describe("buildPageMarkdownFiles", () => {
       downloadLink: "/wiki/download/attachments/100/nav-prototype_6.html?version=2",
       versionNumber: 2,
     };
-    const htmlAttachmentsByPageId = new Map([
+    const attachmentsByPageId = new Map([
       [
         "100",
         [
@@ -99,18 +99,18 @@ describe("buildPageMarkdownFiles", () => {
         ],
       ],
     ]);
-    const availableHtmlAttachmentFilesByPageId = new Map([["100", [plannedHtmlAttachmentFile]]]);
+    const availableAttachmentFilesByPageId = new Map([["100", [plannedAttachmentFile]]]);
 
     const result = await buildPageMarkdownFiles({
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId,
-      availableHtmlAttachmentFilesByPageId,
+      attachmentsByPageId,
+      availableAttachmentFilesByPageId,
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles).toEqual([plannedHtmlAttachmentFile]);
+    expect(result.attachmentFiles).toEqual([plannedAttachmentFile]);
     expect(result.files[0]?.content).toContain(
       "[[confluence/Root/Home Navigation 기획.assets/nav-prototype_6.html|nav-prototype_6.html]]",
     );
@@ -129,7 +129,7 @@ describe("buildPageMarkdownFiles", () => {
       `,
     });
     const root: ConfluencePageTreeNode = { ...rootPage, children: [] };
-    const htmlAttachmentsByPageId = new Map([
+    const attachmentsByPageId = new Map([
       [
         "100",
         [
@@ -151,11 +151,11 @@ describe("buildPageMarkdownFiles", () => {
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId,
+      attachmentsByPageId,
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles).toEqual([
+    expect(result.attachmentFiles).toEqual([
       {
         pageId: "100",
         pageTitle: "Root",
@@ -189,11 +189,11 @@ describe("buildPageMarkdownFiles", () => {
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId: new Map(),
+      attachmentsByPageId: new Map(),
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles).toEqual([]);
+    expect(result.attachmentFiles).toEqual([]);
     expect(result.files[0]?.content).toContain("> [!note] Confluence attachment viewer: missing.html");
   });
 
@@ -210,7 +210,7 @@ describe("buildPageMarkdownFiles", () => {
       `,
     });
     const root: ConfluencePageTreeNode = { ...rootPage, children: [] };
-    const availableHtmlAttachmentFile = {
+    const availableAttachmentFile = {
       versionNumber: 2,
       attachmentFileId: "att-html::0",
       pageId: "100",
@@ -225,7 +225,7 @@ describe("buildPageMarkdownFiles", () => {
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId: new Map([
+      attachmentsByPageId: new Map([
         [
           "100",
           [
@@ -242,11 +242,11 @@ describe("buildPageMarkdownFiles", () => {
           ],
         ],
       ]),
-      availableHtmlAttachmentFilesByPageId: new Map([["100", [availableHtmlAttachmentFile]]]),
+      availableAttachmentFilesByPageId: new Map([["100", [availableAttachmentFile]]]),
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles).toEqual([
+    expect(result.attachmentFiles).toEqual([
       {
         attachmentFileId: "att-html::0",
         pageId: "100",
@@ -272,7 +272,7 @@ describe("buildPageMarkdownFiles", () => {
       projectRootPath: "confluence/Root",
       root,
       pages: [rootPage],
-      htmlAttachmentsByPageId: new Map([
+      attachmentsByPageId: new Map([
         [
           "100",
           [
@@ -302,10 +302,145 @@ describe("buildPageMarkdownFiles", () => {
       pathExists: () => Promise.resolve(false),
     });
 
-    expect(result.htmlAttachmentFiles.map((file) => file.vaultPath)).toEqual([
+    expect(result.attachmentFiles.map((file) => file.vaultPath)).toEqual([
       "confluence/Root/Root.assets/file.html",
       "confluence/Root/Root.assets/FILE (1).html",
     ]);
+  });
+
+  it("links bracketed page folders and their attachments with exact vault-path Markdown links", async () => {
+    const parentPage = createPage({
+      pageId: "100",
+      title: "[Safety DB] 상위기획서 - Export",
+      bodyStorageValue: '<ac:image><ri:attachment ri:filename="image-20261203-045136.png" /></ac:image>',
+    });
+    const childPage = createPage({
+      pageId: "200",
+      title: "Export 범위 정의",
+      parentId: "100",
+      depth: 1,
+      bodyStorageValue: '<p><ac:link><ri:page ri:content-title="[Safety DB] 상위기획서 - Export" /></ac:link></p>',
+    });
+    const root: ConfluencePageTreeNode = { ...parentPage, children: [{ ...childPage, children: [] }] };
+    const attachmentVaultPath =
+      "confluence/Root/[Safety DB] 상위기획서 - Export.assets/image-20261203-045136.png";
+
+    const result = await buildPageMarkdownFiles({
+      projectRootPath: "confluence/Root",
+      root,
+      pages: [parentPage, childPage],
+      availableAttachmentFilesByPageId: new Map([
+        [
+          "100",
+          [
+            {
+              attachmentFileId: "att-png::0",
+              pageId: "100",
+              pageTitle: parentPage.title,
+              attachmentId: "att-png",
+              attachmentTitle: "image-20261203-045136.png",
+              vaultPath: attachmentVaultPath,
+              downloadLink: "/wiki/download/attachments/100/image-20261203-045136.png",
+              versionNumber: 1,
+            },
+          ],
+        ],
+      ]),
+      pathExists: () => Promise.resolve(false),
+    });
+
+    const parentFile = result.files.find((file) => file.pageId === "100");
+    const childFile = result.files.find((file) => file.pageId === "200");
+    expect(parentFile?.vaultPath).toBe("confluence/Root/[Safety DB] 상위기획서 - Export.md");
+    expect(parentFile?.content).toContain(`![image-20261203-045136.png](<${attachmentVaultPath}>)`);
+    expect(childFile?.content).toContain(
+      "[\\[Safety DB\\] 상위기획서 - Export](<confluence/Root/[Safety DB] 상위기획서 - Export.md>)",
+    );
+  });
+
+  it("plans attachment paths that keep each attachment's own extension", async () => {
+    const rootPage = createPage({ pageId: "100", title: "Root" });
+    const root: ConfluencePageTreeNode = { ...rootPage, children: [] };
+    const attachmentTitles = [
+      ["att-pdf", "decision.pdf"],
+      ["att-png", "diagram.PNG"],
+      ["att-plain", "README"],
+      ["att-gz", "archive.tar.gz"],
+      ["att-pdf-upper", "Decision.PDF"],
+      ["att-unsafe", "bad:name?.xlsx"],
+      ["att-con", "CON.txt"],
+    ];
+
+    const result = await buildPageMarkdownFiles({
+      projectRootPath: "confluence/Root",
+      root,
+      pages: [rootPage],
+      attachmentsByPageId: new Map([
+        [
+          "100",
+          attachmentTitles.map(([id, title]) => ({
+            id: id ?? "",
+            pageId: "100",
+            pageTitle: "Root",
+            title: title ?? "",
+            mediaType: null,
+            fileSize: 10,
+            downloadLink: `/wiki/download/attachments/100/${title}`,
+            versionNumber: 1,
+          })),
+        ],
+      ]),
+      pathExists: () => Promise.resolve(false),
+    });
+
+    expect(result.attachmentFiles.map((file) => file.vaultPath)).toEqual([
+      "confluence/Root/Root.assets/decision.pdf",
+      "confluence/Root/Root.assets/diagram.PNG",
+      "confluence/Root/Root.assets/README",
+      "confluence/Root/Root.assets/archive.tar.gz",
+      "confluence/Root/Root.assets/Decision (1).PDF",
+      "confluence/Root/Root.assets/bad name.xlsx",
+      "confluence/Root/Root.assets/confluence-attachment-att-con.txt",
+    ]);
+  });
+
+  it("links non-HTML view-file attachments and embeds downloaded attachment images", async () => {
+    const rootPage = createPage({
+      pageId: "100",
+      title: "Root",
+      bodyStorageValue: `
+        <ac:structured-macro ac:name="view-file">
+          <ac:parameter ac:name="name">
+            <ri:attachment ri:filename="decision.pdf" />
+          </ac:parameter>
+        </ac:structured-macro>
+        <ac:image ac:width="400"><ri:attachment ri:filename="diagram.png" /></ac:image>
+      `,
+    });
+    const root: ConfluencePageTreeNode = { ...rootPage, children: [] };
+    const createAvailableFile = (attachmentId: string, attachmentTitle: string) => ({
+      attachmentFileId: `${attachmentId}::0`,
+      pageId: "100",
+      pageTitle: "Root",
+      attachmentId,
+      attachmentTitle,
+      vaultPath: `confluence/Root/Root.assets/${attachmentTitle}`,
+      downloadLink: `/wiki/download/attachments/100/${attachmentTitle}`,
+      versionNumber: 1,
+    });
+
+    const result = await buildPageMarkdownFiles({
+      projectRootPath: "confluence/Root",
+      root,
+      pages: [rootPage],
+      availableAttachmentFilesByPageId: new Map([
+        ["100", [createAvailableFile("att-pdf", "decision.pdf"), createAvailableFile("att-png", "diagram.png")]],
+      ]),
+      pathExists: () => Promise.resolve(false),
+    });
+
+    expect(result.files[0]?.content).toContain("[[confluence/Root/Root.assets/decision.pdf|decision.pdf]]");
+    expect(result.files[0]?.content).toContain("![[confluence/Root/Root.assets/diagram.png]]");
   });
 
   it("creates frontmatter and markdown content for each page", async () => {

@@ -71,7 +71,7 @@ describe("convertConfluenceStorageToMarkdown", () => {
     });
   });
 
-  it("escapes Obsidian wikilink target and label when converting Confluence page links", () => {
+  it("renders page links whose target has wikilink-unsafe characters as exact-path Markdown links", () => {
     const result = convertConfluenceStorageToMarkdown(
       `
         <p>
@@ -84,12 +84,70 @@ describe("convertConfluenceStorageToMarkdown", () => {
       `,
       {
         resolvePageLinkTarget: () => `Docs | Team]
-          API`,
+API`,
       },
     );
 
     expect(result).toEqual({
-      markdown: "[[Docs ¦ Team API|API ¦ Sync]]",
+      markdown: "[API | Sync\\]](<Docs | Team]%0AAPI.md>)",
+      warnings: [],
+    });
+  });
+
+  it("links pages under bracketed folders with the exact vault path instead of a wikilink", () => {
+    const result = convertConfluenceStorageToMarkdown(
+      `
+        <p>
+          <ac:link><ri:page ri:content-title="[R2] 감사 로그 기획서" /></ac:link>
+          <ac:link><ri:page ri:content-title="일반 문서" /></ac:link>
+        </p>
+      `,
+      {
+        resolvePageLinkTarget: (contentTitle) =>
+          contentTitle === "일반 문서"
+            ? "confluence/기획/일반 문서"
+            : `confluence/기획/[Safety DB] 상위기획서/${contentTitle}`,
+      },
+    );
+
+    expect(result).toEqual({
+      markdown:
+        "[\\[R2\\] 감사 로그 기획서](<confluence/기획/[Safety DB] 상위기획서/[R2] 감사 로그 기획서.md>) [[confluence/기획/일반 문서]]",
+      warnings: [],
+    });
+  });
+
+  it("links and embeds attachments under wikilink-unsafe paths as exact-path Markdown links", () => {
+    const result = convertConfluenceStorageToMarkdown(
+      `
+        <ac:structured-macro ac:name="view-file">
+          <ac:parameter ac:name="name"><ri:attachment ri:filename="[v2] spec^1.pdf" /></ac:parameter>
+        </ac:structured-macro>
+        <ac:image><ri:attachment ri:filename="image-20261203-045136.png" /></ac:image>
+      `,
+      {
+        resolveAttachmentLinkTarget: (attachmentFileName) =>
+          `confluence/02. 상위 기획서/[Safety DB] 상위기획서 - Export.assets/${attachmentFileName}`,
+      },
+    );
+
+    expect(result).toEqual({
+      markdown: [
+        "[\\[v2\\] spec^1.pdf](<confluence/02. 상위 기획서/[Safety DB] 상위기획서 - Export.assets/[v2] spec^1.pdf>)",
+        "![image-20261203-045136.png](<confluence/02. 상위 기획서/[Safety DB] 상위기획서 - Export.assets/image-20261203-045136.png>)",
+      ].join("\n\n"),
+      warnings: [],
+    });
+  });
+
+  it("percent-encodes characters that cannot appear inside an angle-bracket link destination", () => {
+    const result = convertConfluenceStorageToMarkdown(
+      `<ac:image><ri:attachment ri:filename="chart.png" /></ac:image>`,
+      { resolveAttachmentLinkTarget: () => "confluence/[A] 100% <draft>\\notes\r\n/chart.png" },
+    );
+
+    expect(result).toEqual({
+      markdown: "![chart.png](<confluence/[A] 100%25 %3Cdraft%3E%5Cnotes%0D%0A/chart.png>)",
       warnings: [],
     });
   });
@@ -190,6 +248,47 @@ d">A [ref] link</a>
       markdown: "Before ![image](https://example.com/inline.png) After",
       warnings: [],
     });
+  });
+
+  it("embeds downloaded page attachment images as Obsidian embeds", () => {
+    const resolvedFileNames: string[] = [];
+    const result = convertConfluenceStorageToMarkdown(
+      `
+      <ac:image ac:width="400"><ri:attachment ri:filename="diagram.png" /></ac:image>
+      <p>Inline <ac:image><ri:attachment ri:filename="icon.svg" /></ac:image> image</p>
+    `,
+      {
+        resolveAttachmentLinkTarget: (attachmentFileName) => {
+          resolvedFileNames.push(attachmentFileName);
+          return `confluence/Root/Root.assets/${attachmentFileName}`;
+        },
+      },
+    );
+
+    expect(resolvedFileNames).toEqual(["diagram.png", "icon.svg"]);
+    expect(result).toEqual({
+      markdown: "![[confluence/Root/Root.assets/diagram.png]]\n\nInline ![[confluence/Root/Root.assets/icon.svg]] image",
+      warnings: [],
+    });
+  });
+
+  it("does not resolve attachment images that belong to another page or were not downloaded", () => {
+    const resolvedFileNames: string[] = [];
+    const result = convertConfluenceStorageToMarkdown(
+      `
+      <ac:image><ri:attachment ri:filename="shared.png"><ri:page ri:content-title="Other Page" /></ri:attachment></ac:image>
+      <ac:image><ri:attachment ri:filename="missing.png" /></ac:image>
+    `,
+      {
+        resolveAttachmentLinkTarget: (attachmentFileName) => {
+          resolvedFileNames.push(attachmentFileName);
+          return null;
+        },
+      },
+    );
+
+    expect(resolvedFileNames).toEqual(["missing.png"]);
+    expect(result).toEqual({ markdown: "", warnings: [] });
   });
 
   it("converts Confluence code macros to fenced code blocks", () => {

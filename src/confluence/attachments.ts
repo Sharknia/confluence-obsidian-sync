@@ -4,22 +4,27 @@ import type { ConfluenceRequestResult, ConfluenceRequestTransport } from "./requ
 
 const ATTACHMENTS_PAGE_LIMIT = 250;
 
-export type ConfluenceHtmlAttachmentIssueReason =
+// 첨부 1개당 받을 수 있는 최대 크기다. 넘는 첨부는 받지 않고 Pull 리포트에 경고로 남긴다.
+export const MAX_ATTACHMENT_DOWNLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_ATTACHMENT_DOWNLOAD_LABEL = "50MB";
+
+export type ConfluenceAttachmentIssueReason =
   | "network-error"
   | "api-error"
   | "invalid-response"
-  | "invalid-download-link";
+  | "invalid-download-link"
+  | "file-too-large";
 
-export interface ConfluenceHtmlAttachmentIssue {
+export interface ConfluenceAttachmentIssue {
   pageId: string;
   pageTitle: string;
   attachmentId: string | null;
   attachmentTitle: string | null;
-  reason: ConfluenceHtmlAttachmentIssueReason;
+  reason: ConfluenceAttachmentIssueReason;
   message: string;
 }
 
-export interface ConfluenceHtmlAttachment {
+export interface ConfluenceAttachment {
   id: string;
   pageId: string;
   pageTitle: string;
@@ -30,14 +35,14 @@ export interface ConfluenceHtmlAttachment {
   versionNumber: number | null;
 }
 
-export interface FetchConfluencePageHtmlAttachmentsResult {
-  attachments: ConfluenceHtmlAttachment[];
-  issues: ConfluenceHtmlAttachmentIssue[];
+export interface FetchConfluencePageAttachmentsResult {
+  attachments: ConfluenceAttachment[];
+  issues: ConfluenceAttachmentIssue[];
 }
 
-export type DownloadConfluenceHtmlAttachmentResult =
-  | { ok: true; html: string }
-  | { ok: false; issue: ConfluenceHtmlAttachmentIssue };
+export type DownloadConfluenceAttachmentResult =
+  | { ok: true; bytes: Uint8Array }
+  | { ok: false; issue: ConfluenceAttachmentIssue };
 
 interface AttachmentsApiResponse {
   results?: unknown;
@@ -60,19 +65,18 @@ interface AttachmentApiResult {
   } | null;
 }
 
-export async function fetchConfluencePageHtmlAttachments(
+export async function fetchConfluencePageAttachments(
   settings: ConfluenceSyncSettings,
   pageId: string,
   pageTitle: string,
   transport: ConfluenceRequestTransport
-): Promise<FetchConfluencePageHtmlAttachmentsResult> {
-  const attachments: ConfluenceHtmlAttachment[] = [];
-  const issues: ConfluenceHtmlAttachmentIssue[] = [];
+): Promise<FetchConfluencePageAttachmentsResult> {
+  const attachments: ConfluenceAttachment[] = [];
+  const issues: ConfluenceAttachmentIssue[] = [];
   const requestedUrls = new Set<string>();
   const initialSearchParams = new URLSearchParams({
     limit: String(ATTACHMENTS_PAGE_LIMIT),
-    status: "current",
-    mediaType: "text/html"
+    status: "current"
   });
   let nextUrl: string | null = buildConfluenceApiUrl(
     settings.confluenceBaseUrl,
@@ -92,28 +96,36 @@ export async function fetchConfluencePageHtmlAttachments(
     });
 
     if (response instanceof Error) {
-      issues.push(createIssue(pageId, pageTitle, null, null, "network-error", "네트워크 오류로 Confluence HTML 첨부 목록을 조회할 수 없습니다."));
+      issues.push(createIssue(pageId, pageTitle, null, null, "network-error", "네트워크 오류로 Confluence 첨부 목록을 조회할 수 없습니다."));
       break;
     }
 
     if (response.status !== 200) {
-      issues.push(createIssue(pageId, pageTitle, null, null, "api-error", `Confluence HTML 첨부 목록 조회 중 API 오류가 발생했습니다. HTTP ${response.status}`));
+      issues.push(createIssue(pageId, pageTitle, null, null, "api-error", `Confluence 첨부 목록 조회 중 API 오류가 발생했습니다. HTTP ${response.status}`));
       break;
     }
 
     if (!isAttachmentsApiResponse(response.json) || !Array.isArray(response.json.results)) {
-      issues.push(createIssue(pageId, pageTitle, null, null, "invalid-response", "Confluence HTML 첨부 목록 응답 형식이 올바르지 않습니다."));
+      issues.push(createIssue(pageId, pageTitle, null, null, "invalid-response", "Confluence 첨부 목록 응답 형식이 올바르지 않습니다."));
       break;
     }
 
     const responseBaseUrl = readBaseLink(response.json) ?? settings.confluenceBaseUrl;
 
     for (const rawAttachment of response.json.results) {
-      const attachment = toHtmlAttachment(rawAttachment, pageTitle, responseBaseUrl);
+      const attachment = toAttachment(rawAttachment, pageTitle, responseBaseUrl);
 
-      if (attachment !== null) {
-        attachments.push(attachment);
+      if (attachment === null) {
+        continue;
       }
+
+      // 목록의 크기가 상한을 넘으면 다운로드 요청 자체를 보내지 않는다.
+      if (attachment.fileSize !== null && attachment.fileSize > MAX_ATTACHMENT_DOWNLOAD_BYTES) {
+        issues.push(createFileTooLargeIssue(attachment, attachment.fileSize));
+        continue;
+      }
+
+      attachments.push(attachment);
     }
 
     const rawNextLink = readNextLink(response.json);
@@ -126,12 +138,12 @@ export async function fetchConfluencePageHtmlAttachments(
     const resolvedNextUrl = resolveSameOriginUrl(settings.confluenceBaseUrl, rawNextLink);
 
     if (resolvedNextUrl === null) {
-      issues.push(createIssue(pageId, pageTitle, null, null, "invalid-response", "Confluence HTML 첨부 목록의 다음 페이지 링크 형식이 올바르지 않습니다."));
+      issues.push(createIssue(pageId, pageTitle, null, null, "invalid-response", "Confluence 첨부 목록의 다음 페이지 링크 형식이 올바르지 않습니다."));
       break;
     }
 
     if (requestedUrls.has(resolvedNextUrl)) {
-      issues.push(createIssue(pageId, pageTitle, null, null, "invalid-response", "Confluence HTML 첨부 목록의 다음 페이지 링크가 이미 처리된 URL을 가리킵니다."));
+      issues.push(createIssue(pageId, pageTitle, null, null, "invalid-response", "Confluence 첨부 목록의 다음 페이지 링크가 이미 처리된 URL을 가리킵니다."));
       break;
     }
 
@@ -141,11 +153,11 @@ export async function fetchConfluencePageHtmlAttachments(
   return { attachments, issues };
 }
 
-export async function downloadConfluenceHtmlAttachment(
+export async function downloadConfluenceAttachment(
   settings: ConfluenceSyncSettings,
-  attachment: ConfluenceHtmlAttachment,
+  attachment: ConfluenceAttachment,
   transport: ConfluenceRequestTransport
-): Promise<DownloadConfluenceHtmlAttachmentResult> {
+): Promise<DownloadConfluenceAttachmentResult> {
   const downloadUrl = buildAttachmentRestDownloadUrl(settings.confluenceBaseUrl, attachment);
 
   if (downloadUrl === null) {
@@ -154,7 +166,7 @@ export async function downloadConfluenceHtmlAttachment(
       issue: createAttachmentIssue(
         attachment,
         "invalid-download-link",
-        "Confluence HTML 첨부 다운로드 링크가 base URL과 다른 origin을 가리킵니다."
+        "Confluence 첨부 다운로드 링크가 base URL과 다른 origin을 가리킵니다."
       )
     };
   }
@@ -174,7 +186,7 @@ export async function downloadConfluenceHtmlAttachment(
       issue: createAttachmentIssue(
         attachment,
         "network-error",
-        `네트워크 오류로 Confluence HTML 첨부를 다운로드할 수 없습니다. attachment=${attachment.title} cause=${response.message}`
+        `네트워크 오류로 Confluence 첨부를 다운로드할 수 없습니다. attachment=${attachment.title} cause=${response.message}`
       )
     };
   }
@@ -185,21 +197,26 @@ export async function downloadConfluenceHtmlAttachment(
       issue: createAttachmentIssue(
         attachment,
         "api-error",
-        `Confluence HTML 첨부 다운로드 중 API 오류가 발생했습니다. HTTP ${response.status} attachment=${attachment.title} downloadLink=${attachment.downloadLink} resolvedUrl=${downloadUrl}`
+        `Confluence 첨부 다운로드 중 API 오류가 발생했습니다. HTTP ${response.status} attachment=${attachment.title} downloadLink=${attachment.downloadLink} resolvedUrl=${downloadUrl}`
       )
     };
   }
 
-  const html = decodeResponseBody(response);
+  const bytes = readResponseBytes(response);
 
-  if (html === null) {
+  if (bytes === null) {
     return {
       ok: false,
-      issue: createAttachmentIssue(attachment, "invalid-response", "Confluence HTML 첨부 다운로드 응답 본문이 비어 있습니다.")
+      issue: createAttachmentIssue(attachment, "invalid-response", "Confluence 첨부 다운로드 응답 본문이 비어 있습니다.")
     };
   }
 
-  return { ok: true, html };
+  // 목록에 크기가 없던 첨부도 저장 전에 같은 상한을 적용한다.
+  if (bytes.byteLength > MAX_ATTACHMENT_DOWNLOAD_BYTES) {
+    return { ok: false, issue: createFileTooLargeIssue(attachment, bytes.byteLength) };
+  }
+
+  return { ok: true, bytes };
 }
 
 async function requestConfluence(
@@ -213,12 +230,12 @@ async function requestConfluence(
   }
 }
 
-function toHtmlAttachment(rawAttachment: unknown, pageTitle: string, responseBaseUrl: string): ConfluenceHtmlAttachment | null {
+function toAttachment(rawAttachment: unknown, pageTitle: string, responseBaseUrl: string): ConfluenceAttachment | null {
   if (!isAttachmentApiResult(rawAttachment)) {
     return null;
   }
 
-  if (rawAttachment.status !== "current" || !rawAttachment.title.endsWith(".html")) {
+  if (rawAttachment.status !== "current") {
     return null;
   }
 
@@ -339,7 +356,7 @@ function resolveConfluenceContextUrl(baseUrl: string, rawUrl: string): string | 
   }
 }
 
-function buildAttachmentRestDownloadUrl(baseUrl: string, attachment: ConfluenceHtmlAttachment): string | null {
+function buildAttachmentRestDownloadUrl(baseUrl: string, attachment: ConfluenceAttachment): string | null {
   try {
     const downloadUrl = new URL(
       `/wiki/rest/api/content/${encodeURIComponent(attachment.pageId)}/child/attachment/${encodeURIComponent(attachment.id)}/download`,
@@ -356,23 +373,29 @@ function buildAttachmentRestDownloadUrl(baseUrl: string, attachment: ConfluenceH
   }
 }
 
-function decodeResponseBody(response: ConfluenceRequestResult): string | null {
-  if (typeof response.text === "string") {
-    return response.text;
+function readResponseBytes(response: ConfluenceRequestResult): Uint8Array | null {
+  // 바이너리 첨부가 깨지지 않도록 text로 디코딩한 본문은 쓰지 않고 원본 바이트만 사용한다.
+  // Obsidian 응답 객체는 다른 realm에서 만들어질 수 있어 instanceof 대신 내부 태그로 확인한다.
+  if (Object.prototype.toString.call(response.arrayBuffer) !== "[object ArrayBuffer]") {
+    return null;
   }
 
-  if (response.arrayBuffer instanceof ArrayBuffer) {
-    return new TextDecoder("utf-8").decode(response.arrayBuffer);
-  }
+  return new Uint8Array(response.arrayBuffer as ArrayBuffer);
+}
 
-  return null;
+function createFileTooLargeIssue(attachment: ConfluenceAttachment, byteLength: number): ConfluenceAttachmentIssue {
+  return createAttachmentIssue(
+    attachment,
+    "file-too-large",
+    `Confluence 첨부가 다운로드 상한 ${MAX_ATTACHMENT_DOWNLOAD_LABEL}를 넘어 저장하지 않았습니다. attachment=${attachment.title} size=${byteLength}`
+  );
 }
 
 function createAttachmentIssue(
-  attachment: ConfluenceHtmlAttachment,
-  reason: ConfluenceHtmlAttachmentIssueReason,
+  attachment: ConfluenceAttachment,
+  reason: ConfluenceAttachmentIssueReason,
   message: string
-): ConfluenceHtmlAttachmentIssue {
+): ConfluenceAttachmentIssue {
   return createIssue(attachment.pageId, attachment.pageTitle, attachment.id, attachment.title, reason, message);
 }
 
@@ -381,8 +404,8 @@ function createIssue(
   pageTitle: string,
   attachmentId: string | null,
   attachmentTitle: string | null,
-  reason: ConfluenceHtmlAttachmentIssueReason,
+  reason: ConfluenceAttachmentIssueReason,
   message: string
-): ConfluenceHtmlAttachmentIssue {
+): ConfluenceAttachmentIssue {
   return { pageId, pageTitle, attachmentId, attachmentTitle, reason, message };
 }

@@ -1,7 +1,7 @@
 import { storageFailureProgress, type StorageProgress } from "./storageFailure";
 import type { ProjectStorageAdapter } from "./projectStorage";
 
-export interface HtmlAttachmentFileToWrite {
+export interface AttachmentFileToWrite {
   attachmentFileId: string;
   pageId: string;
   pageTitle: string;
@@ -10,21 +10,22 @@ export interface HtmlAttachmentFileToWrite {
   vaultPath: string;
   downloadLink: string;
   versionNumber: number | null;
-  html: string;
+  // 첨부 원본 바이트다. 텍스트로 디코딩하지 않고 그대로 저장한다.
+  bytes: Uint8Array;
 }
 
-export interface WriteHtmlAttachmentFilesSuccess {
+export interface WriteAttachmentFilesSuccess {
   ok: true;
   writtenFileCount: number;
 }
 
-export interface WriteHtmlAttachmentFilesFailure extends StorageProgress {
+export interface WriteAttachmentFilesFailure extends StorageProgress {
   ok: false;
   reason: "storage-error";
   message: string;
 }
 
-export type WriteHtmlAttachmentFilesResult = WriteHtmlAttachmentFilesSuccess | WriteHtmlAttachmentFilesFailure;
+export type WriteAttachmentFilesResult = WriteAttachmentFilesSuccess | WriteAttachmentFilesFailure;
 
 function buildParentFolderPaths(vaultPath: string): string[] {
   const pathSegments = vaultPath.split("/");
@@ -54,19 +55,19 @@ async function ensureFolderExists(storage: ProjectStorageAdapter, path: string):
   }
 }
 
-function buildStorageErrorFailure(progress = storageFailureProgress(undefined, [], null, "validate")): WriteHtmlAttachmentFilesFailure {
+function buildStorageErrorFailure(progress = storageFailureProgress(undefined, [], null, "validate")): WriteAttachmentFilesFailure {
   return {
     ok: false,
     reason: "storage-error",
-    message: "HTML 첨부 파일을 저장할 수 없습니다.",
+    message: "첨부 파일을 저장할 수 없습니다.",
     ...progress
   };
 }
 
-export async function writeHtmlAttachmentFiles(
+export async function writeAttachmentFiles(
   storage: ProjectStorageAdapter,
-  files: HtmlAttachmentFileToWrite[]
-): Promise<WriteHtmlAttachmentFilesResult> {
+  files: AttachmentFileToWrite[]
+): Promise<WriteAttachmentFilesResult> {
   const ensuredFolderPaths = new Set<string>();
   const completedPaths: string[] = [];
   let failedPath: string | null = null;
@@ -91,7 +92,7 @@ export async function writeHtmlAttachmentFiles(
       }
 
       stage = "write";
-      await storage.write(file.vaultPath, file.html);
+      await storage.write(file.vaultPath, file.bytes);
       completedPaths.push(file.vaultPath);
     }
 
