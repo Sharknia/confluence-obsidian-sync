@@ -15,8 +15,9 @@ describe("DEFAULT_CONFLUENCE_SYNC_SETTINGS", () => {
     expect(DEFAULT_CONFLUENCE_SYNC_SETTINGS.defaultProjectFolder).toBe("confluence");
   });
 
-  it("uses the IS Confluence folder as the initial root content URL", () => {
+  it("uses the SAFE Confluence page as the initial root content URL", () => {
     expect(DEFAULT_CONFLUENCE_SYNC_SETTINGS.defaultRootContentUrl).toBe(DEFAULT_ROOT_CONTENT_URL);
+    expect(DEFAULT_ROOT_CONTENT_URL).toBe("https://selta.atlassian.net/wiki/spaces/SAFE/pages/307069308");
   });
 
   it("keeps the safe delete folder under the sync metadata folder", () => {

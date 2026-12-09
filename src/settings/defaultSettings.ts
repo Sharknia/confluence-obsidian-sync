@@ -24,7 +24,7 @@ export interface ConfluenceSyncSettings {
 }
 
 export const DEFAULT_CONFLUENCE_BASE_URL = "https://selta.atlassian.net";
-export const DEFAULT_ROOT_CONTENT_URL = "https://selta.atlassian.net/wiki/spaces/IS/folder/23167000";
+export const DEFAULT_ROOT_CONTENT_URL = "https://selta.atlassian.net/wiki/spaces/SAFE/pages/307069308";
 
 export const DEFAULT_CONFLUENCE_SYNC_SETTINGS: ConfluenceSyncSettings = {
   confluenceBaseUrl: DEFAULT_CONFLUENCE_BASE_URL,
