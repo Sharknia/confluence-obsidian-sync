@@ -10,14 +10,11 @@ export interface CommandResult {
     pageId?: string;
     title?: string;
     remoteVersion?: number;
-    nextVersion?: number;
     changedLocalFiles?: string[];
     backupRequired?: boolean;
   };
-  remoteState?: "applied" | "not-applied" | "unknown";
   localUpdated?: boolean;
   versionNumber?: number;
-  expectedVersion?: number;
   pageId?: string;
   filePath?: string;
   backupPath?: string | null;

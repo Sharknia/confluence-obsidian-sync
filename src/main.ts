@@ -8,12 +8,10 @@ import {
   OPEN_SYNC_PANEL_COMMAND_ID,
   PULL_CURRENT_PAGE_COMMAND_ID,
   PULL_TREE_COMMAND_ID,
-  PUSH_CURRENT_PAGE_COMMAND_ID,
   UPDATE_PLUGIN_COMMAND_ID
 } from "./commands/commandIds";
 import { runPullCurrentPageCommand } from "./commands/pullCurrentPageCommand";
 import { runPullTreeCommand, type PullTreeProjectEnsurerResult } from "./commands/pullTreeCommand";
-import { runPushCurrentPageCommand } from "./commands/pushCurrentPageCommand";
 import { createObsidianRequestTransport } from "./confluence/obsidianRequestTransport";
 import {
   resolveGraphifyExecutable,
@@ -69,7 +67,6 @@ export default class ConfluenceObsidianSyncPlugin extends Plugin {
         onPullTree: () => this.runPullTree(),
         onForcePullTree: () => this.runForcePullTree(),
         onPullCurrentPage: () => this.pullCurrentPage(),
-        onPushCurrentPage: () => this.pushCurrentPage(),
         onOpenRootLink: () => this.openCurrentProjectRootLink(),
         onOpenLatestReport: () => this.openCurrentProjectLatestReport(),
         onOpenVaultTerminal: () => this.openVaultTerminal(),
@@ -124,14 +121,6 @@ export default class ConfluenceObsidianSyncPlugin extends Plugin {
       name: "Pull Current Page",
       callback: () => {
         void this.pullCurrentPage();
-      }
-    });
-
-    this.addCommand({
-      id: PUSH_CURRENT_PAGE_COMMAND_ID,
-      name: "Push Current Page",
-      callback: () => {
-        void this.pushCurrentPage();
       }
     });
 
@@ -279,27 +268,6 @@ export default class ConfluenceObsidianSyncPlugin extends Plugin {
           return { path: activeFile.path };
         },
         confirmOverwriteLocalChanges: (message) => window.confirm(message),
-        showNotice: (message) => new Notice(message)
-      });
-    });
-  }
-
-  private async pushCurrentPage(): Promise<void> {
-    await this.runSyncOperation(async () => {
-      await runPushCurrentPageCommand({
-        settings: this.settings,
-        transport: createObsidianRequestTransport,
-        storage: createVaultStorageAdapter(this),
-        getActiveMarkdownFile: () => {
-          const activeFile = this.app.workspace.getActiveFile();
-
-          if (activeFile === null || activeFile.extension !== "md") {
-            return null;
-          }
-
-          return { path: activeFile.path };
-        },
-        confirmPush: (message) => window.confirm(message),
         showNotice: (message) => new Notice(message)
       });
     });

@@ -7,7 +7,6 @@ import packageInfo from "../../package.json";
 import { finishCommand, commandExitCode, type CommandResult } from "../commands/commandResult";
 import { runPullTreeCommand } from "../commands/pullTreeCommand";
 import { runPullCurrentPageCommand } from "../commands/pullCurrentPageCommand";
-import { runPushCurrentPageCommand } from "../commands/pushCurrentPageCommand";
 import { createNodeRequestTransport } from "../confluence/nodeRequestTransport";
 import { checkConfluenceConnection } from "../confluence/connectionCheck";
 import { getMissingConfluenceConnectionFields } from "../confluence/authentication";
@@ -19,7 +18,7 @@ import { createProjectFromRootUrl } from "../projects/createProjectFromRootUrl";
 import { parsePullReportMarkdown } from "../projects/pullReport";
 import { loadConfluenceSyncSettings, type ConfluenceSyncSettings, type CurrentConfluenceProjectSettings } from "../settings/defaultSettings";
 
-const commands = ["check", "status", "init", "pull-tree", "pull-page", "push-page"];
+const commands = ["check", "status", "init", "pull-tree", "pull-page"];
 const silentNotice = () => undefined;
 
 class CliInputError extends Error {
@@ -105,13 +104,13 @@ export async function runCli(args: string[], environment: NodeJS.ProcessEnv = pr
     command = positionals[0] ?? "help";
     if (values.version) return { command: "version", status: "success", reason: "version", message: packageInfo.version, version: packageInfo.version };
     if (values.help || command === "help") return { command: "help", status: "success", reason: "help", message: "confluence-sync <명령> --vault <절대 경로>로 실행합니다.", supportedCommands: commands,
-      options: { "--vault": "모든 명령: 이미 존재하는 vault의 절대 경로", "--project": "status/Pull/Push: 프로젝트 폴더의 vault 상대 경로",
-        "--root": "init: Confluence 페이지·폴더 URL", "--file": "pull-page/push-page: Markdown 파일의 vault 상대 경로",
-        "--force": "pull-tree: 백업 없이 강제 덮어쓰기", "--yes": "Pull/Push: 위험한 작업의 명시적 확인" } };
+      options: { "--vault": "모든 명령: 이미 존재하는 vault의 절대 경로", "--project": "status/Pull: 프로젝트 폴더의 vault 상대 경로",
+        "--root": "init: Confluence 페이지·폴더 URL", "--file": "pull-page: Markdown 파일의 vault 상대 경로",
+        "--force": "pull-tree: 백업 없이 강제 덮어쓰기", "--yes": "Pull: 위험한 작업의 명시적 확인" } };
     if (!commands.includes(command) || positionals.length !== 1) throw new CliInputError("invalid-command", "지원되는 명령 하나를 지정하세요.");
     if (!values.vault || !isAbsolute(values.vault)) throw new CliInputError("missing-vault", "--vault에는 vault의 절대 경로가 필요합니다.");
     if ((values.force !== undefined && command !== "pull-tree") || (values.root !== undefined && command !== "init") ||
-      (values.file !== undefined && !["pull-page", "push-page"].includes(command)) ||
+      (values.file !== undefined && command !== "pull-page") ||
       (values.project !== undefined && ["check", "init"].includes(command)) ||
       (values.yes !== undefined && ["check", "status", "init"].includes(command))) {
       throw new CliInputError("invalid-option", "명령에 사용할 수 없는 옵션이 지정됐습니다.");
@@ -153,8 +152,7 @@ export async function runCli(args: string[], environment: NodeJS.ProcessEnv = pr
       if (isAbsolute(within) || within === ".." || within.startsWith(`..${sep}`) || !within) throw new CliInputError("file-outside-project", "문서는 선택한 프로젝트 내부에 있어야 합니다.");
       const filePath = values.file;
       const common = { settings, storage, transport, verifySource: true, getActiveMarkdownFile: () => ({ path: filePath }), showNotice: silentNotice };
-      if (command === "pull-page") return runPullCurrentPageCommand({ ...common, confirmOverwriteLocalChanges: () => values.yes === true });
-      return runPushCurrentPageCommand({ ...common, confirmPush: () => values.yes === true });
+      return runPullCurrentPageCommand({ ...common, confirmOverwriteLocalChanges: () => values.yes === true });
     };
     const result = ["check", "status"].includes(command) ? await execute() : await withVaultOperationLock(vault, execute);
     return { command, ...result };

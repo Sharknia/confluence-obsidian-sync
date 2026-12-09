@@ -37,7 +37,6 @@ describe("createSyncPanelViewFactory", () => {
       onPullTree: vi.fn(),
       onForcePullTree: vi.fn(),
       onPullCurrentPage: vi.fn(),
-      onPushCurrentPage: vi.fn(),
       onOpenRootLink: vi.fn(),
       onOpenLatestReport: vi.fn(),
       onOpenVaultTerminal: vi.fn(),

@@ -13,7 +13,6 @@ export interface CreateSyncPanelViewDependenciesInput {
   onPullTree: () => void | Promise<void>;
   onForcePullTree: () => void | Promise<void>;
   onPullCurrentPage: () => void | Promise<void>;
-  onPushCurrentPage: () => void | Promise<void>;
   onOpenRootLink: () => void | Promise<void>;
   onOpenLatestReport: () => void | Promise<void>;
   onOpenVaultTerminal: () => void | Promise<void>;
@@ -28,7 +27,6 @@ export function createSyncPanelViewDependencies(input: CreateSyncPanelViewDepend
     onPullTree: input.onPullTree,
     onForcePullTree: input.onForcePullTree,
     onPullCurrentPage: input.onPullCurrentPage,
-    onPushCurrentPage: input.onPushCurrentPage,
     onOpenRootLink: input.onOpenRootLink,
     onOpenLatestReport: input.onOpenLatestReport,
     onOpenVaultTerminal: input.onOpenVaultTerminal,

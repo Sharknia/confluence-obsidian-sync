@@ -6,7 +6,6 @@ export interface SyncPanelActions {
   onPullTree: () => void | Promise<void>;
   onForcePullTree: () => void | Promise<void>;
   onPullCurrentPage: () => void | Promise<void>;
-  onPushCurrentPage: () => void | Promise<void>;
   onOpenRootLink: () => void | Promise<void>;
   onOpenLatestReport: () => void | Promise<void>;
   onOpenVaultTerminal: () => void | Promise<void>;
@@ -125,13 +124,6 @@ function createProjectActions(actions: SyncPanelActions): SyncPanelProjectAction
       description: "현재 열린 Markdown 파일 1개만 원격 최신 본문으로 갱신합니다. 로컬 수정본이 있으면 연결이 해제된 백업본을 먼저 생성합니다.",
       requiresProject: true,
       onClick: actions.onPullCurrentPage
-    },
-    {
-      label: "Push Current Page",
-      title: "현재 문서 올리기",
-      description: "현재 열린 Markdown 파일 1개를 기존 Confluence 페이지에 업로드합니다.",
-      requiresProject: true,
-      onClick: actions.onPushCurrentPage
     },
     {
       label: "Open Terminal",
